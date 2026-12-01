@@ -1,0 +1,60 @@
+# MINI CarPlay HUD Project
+
+BMW/MINI **NBT Evo** 차량에 아이폰 CarPlay 길안내를 계기판/HUD에 그려주는 플러그인
+(`nbtevo-carplay-advanced` 기반)을, **한 번에 설치해 주는 앱**(PC + Android)과 그 **설치 payload 릴리스**를 담는 저장소입니다.
+
+- 대상: **MINI** (NBT Evo, iDrive 5·6 구분 없이 / 아날로그·디지털 계기판 구분 없이)
+- 설치 범위: **HUD 길안내(turn-by-turn) 전용** — HMI 코드 패치가 없어 세대·빌드에 상관없이 설치됩니다. 계기판 종류는 플러그인이 실행 중 자동 감지합니다.
+
+> ⚠️ 본인 소유 차량에서, 본인 책임하에만 사용하세요. 주행 중 조작 금지. 무보증.
+
+## 왜 OTA(설치파일만 갱신)인가
+
+기존 설치 앱은 payload(플러그인 `.so` + `carplay-advanced.sh`)를 **앱 안에 번들**해서, payload를 바꾸려면 앱을 새로 깔아야 했습니다.
+
+이 프로젝트는 **앱은 고정, 설치파일만 그때그때 받는** 방식입니다:
+
+```
+앱(설치기, 고정)
+  └─ 설치할 때: 이 저장소의 "최신 릴리스"에서 payload zip 다운로드
+                → SHA-256 검증 → 차에 업로드 → carplay-advanced.sh 실행 → 재부팅
+```
+
+새 빌드를 **릴리스로 올리기만 하면**, 사용자는 앱 그대로 다음 설치부터 최신 payload를 받습니다.
+릴리스 자산 다운로드는 GitHub 토큰이 필요 없으므로 **앱에 비밀키를 넣지 않습니다.** (단, 저장소가 **public**이어야 무인증 다운로드가 됩니다.)
+
+## 저장소 구성
+
+| 경로 | 내용 |
+|---|---|
+| `plugin-src/` | HUD 플러그인 소스(우리 포크, `nbtevo-carplay-advanced` 기반). 상류 업데이트를 반영해 빌드. |
+| `payload/` | payload 구성 규칙·메타(실제 산출물은 릴리스 자산) |
+| `installer/android/` | Android 설치 앱 |
+| `installer/desktop/` | PC(Windows) 설치 앱 |
+| `.github/workflows/` | ① 플러그인 빌드 → payload 릴리스(+SHA256SUMS) ② APK ③ EXE |
+
+## 설치 방식 (앱 내부 동작)
+
+검증된 `carplay-advanced.sh`의 **헤드유닛 쪽 절반**을 앱이 구동합니다(위험한 백업·트랜잭션·부팅훅은 스크립트가 유닛에서 그대로 실행):
+
+1. SSH 연결(유선 ENET / WiFi OBD)
+2. 최신 릴리스 payload 다운로드 + **SHA-256 검증**
+3. 세대 감지(id5/id6) — HUD 전용은 세대 무관하게 동작
+4. payload를 `/fs/sda1/opt/carplay-advanced-upload`에 업로드
+5. 유닛에서 `sh carplay-advanced.sh install --payload <폴더> --mode hud --cluster most --kind <id5|id6>` 실행
+6. 재부팅(SSH 재부팅 → 안 되면 ECU 리셋 6801 폴백)
+
+SSH/재부팅/UI는 자매 프로젝트(안심주행 패처)의 검증된 코드를 재사용합니다.
+
+## 상태
+
+초기 스캐폴드. 다음 순서로 구현 예정:
+1. `plugin-src` 반영 + payload 빌드/릴리스 워크플로
+2. 공용 코어(OTA 다운로더 + SSH 설치 엔진)
+3. Android / PC 앱 UI
+4. 실차 검증
+
+## 라이선스 / 크레딧
+
+플러그인은 `nbtevo-carplay-advanced` (PolyForm Noncommercial 1.0.0) 기반.
+설치 앱: Made by 'I Love Mini' Musthav.
