@@ -1,12 +1,18 @@
 name: Build payload + release
 
-# HUD 플러그인을 빌드해 설치 payload(zip + SHA256SUMS)를 만든다.
-# 릴리스를 발행/수정하면 그 릴리스에 payload 자산을 자동 첨부(태그 대소문자 무관).
+# HUD 플러그인을 빌드해 설치 payload(zip + SHA256SUMS)를 만들어 릴리스에 첨부한다.
+# - 릴리스를 발행하면 그 릴리스에 자동 첨부
+# - 또는 Actions에서 수동 실행(Run workflow) 시, 입력한 태그의 릴리스(이미 있으면 거기, 없으면 새로 생성)에 첨부
 # 앱은 "최신 릴리스"에서 payload를 받아 설치(OTA).
 on:
   release:
     types: [published, edited]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "payload를 붙일 릴리스 태그 (예: V1.0.0)"
+        required: true
+        default: "V1.0.0"
 
 permissions:
   contents: write
@@ -15,7 +21,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     env:
-      RELEASE_TAG: ${{ github.event.release.tag_name }}
+      TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
     steps:
       - uses: actions/checkout@v4
 
@@ -35,7 +41,7 @@ jobs:
 
       - name: Assemble payload
         run: |
-          VER="${RELEASE_TAG:-1.0.$GITHUB_RUN_NUMBER}"
+          VER="${TAG:-1.0.$GITHUB_RUN_NUMBER}"
           echo "payload version: $VER"
           mkdir -p payload-out/carplay
           cp plugin-src/plugin/*.so payload-out/carplay/
@@ -54,10 +60,9 @@ jobs:
             SHA256SUMS.txt
 
       - name: Attach to release
-        if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.release.tag_name }}
+          tag_name: ${{ env.TAG }}
           files: |
             mini-hud-payload-*.zip
             SHA256SUMS.txt
