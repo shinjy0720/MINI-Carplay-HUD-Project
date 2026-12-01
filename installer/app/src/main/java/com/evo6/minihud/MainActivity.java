@@ -11,6 +11,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -19,6 +20,7 @@ import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.TextView;
 
 import com.evo6.minihud.core.HuShell;
@@ -26,6 +28,8 @@ import com.evo6.minihud.core.InstallEngine;
 import com.evo6.minihud.core.Ota;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * MINI CarPlay HUD 설치 앱 (안드로이드).
@@ -46,7 +50,9 @@ public class MainActivity extends Activity {
     private CheckBox ck1, ck2;
     private TextView logView;
     private ScrollView logScroll;
-    private Button btnInstall, btnUninstall, btnReboot, btnStatus, btnConnect;
+    private Button btnInstall, btnUninstall, btnReboot, btnStatus, btnConnect, btnLoadReleases;
+    private Spinner releaseSpinner;
+    private volatile List<Ota.Release> releases = new ArrayList<>();
 
     private volatile HuShell hu;        // 열린 세션
     private volatile boolean busy;
@@ -107,6 +113,15 @@ public class MainActivity extends Activity {
 
         btnConnect = button("연결 / 상태확인", ACCENT, v -> onConnectStatus());
         col.addView(btnConnect);
+
+        // 설치할 릴리스 선택 (앱은 그대로, 설치파일만 골라서 받음)
+        col.addView(sectionLabel("설치 버전 (릴리스)"));
+        col.addView(sub("'릴리스 불러오기'를 누르면 GitHub에 올라온 버전 목록이 나옵니다. 맨 위가 최신이며, 원하는 버전을 골라 설치할 수 있습니다."));
+        releaseSpinner = new Spinner(this);
+        setReleaseNames(new String[]{"(릴리스 불러오기를 누르세요)"});
+        col.addView(releaseSpinner);
+        btnLoadReleases = button("릴리스 불러오기", CARD, v -> onLoadReleases());
+        col.addView(btnLoadReleases);
 
         // 동작
         col.addView(sectionLabel("동작"));
@@ -200,6 +215,42 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void onLoadReleases() {
+        if (busy) return;
+        bg("릴리스", () -> {
+            List<Ota.Release> rs = Ota.listReleases(this::log);
+            this.releases = rs;
+            final String[] names = new String[Math.max(1, rs.size())];
+            if (rs.isEmpty()) names[0] = "(릴리스 없음)";
+            else for (int i = 0; i < rs.size(); i++) names[i] = rs.get(i).tag + (i == 0 ? "  (최신)" : "");
+            runOnUiThread(() -> setReleaseNames(names));
+        });
+    }
+
+    /** 스피너에서 고른 릴리스. 목록이 없으면 최신을 받아 쓴다. */
+    private Ota.Release pickRelease() throws Exception {
+        List<Ota.Release> rs = releases;
+        int idx = releaseSpinner != null ? releaseSpinner.getSelectedItemPosition() : -1;
+        if (rs != null && idx >= 0 && idx < rs.size()) {
+            Ota.Release r = rs.get(idx);
+            log("· 선택한 릴리스: " + r.tag);
+            return r;
+        }
+        log("· 선택된 릴리스가 없어 최신 릴리스를 받습니다.");
+        return Ota.fetchLatest(this::log);
+    }
+
+    private void setReleaseNames(String[] names) {
+        ArrayAdapter<String> ad = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, names) {
+            @Override public View getView(int pos, View cv, android.view.ViewGroup parent) {
+                TextView t = (TextView) super.getView(pos, cv, parent);
+                t.setTextColor(TEXT); return t;
+            }
+        };
+        ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        releaseSpinner.setAdapter(ad);
+    }
+
     private void onInstall() {
         if (busy) return;
         if (!ck1.isChecked() || !ck2.isChecked()) { log("· 시작 전 확인 두 항목에 모두 체크하세요."); return; }
@@ -208,8 +259,7 @@ public class MainActivity extends Activity {
         final int port = parsePort();
         final int mode = selectedMode();
         bg("설치", () -> {
-            log("· 최신 설치파일 확인(OTA)…");
-            Ota.Release r = Ota.fetchLatest(this::log);
+            Ota.Release r = pickRelease();
             byte[] zip = Ota.download(r, this::log);
             File dir = new File(getFilesDir(), "payload");
             deleteRec(dir);
@@ -232,8 +282,7 @@ public class MainActivity extends Activity {
         final int port = parsePort();
         final int mode = selectedMode();
         bg("되돌리기", () -> {
-            log("· 최신 설치파일 확인(되돌리기용 스크립트)…");
-            Ota.Release r = Ota.fetchLatest(this::log);
+            Ota.Release r = pickRelease();
             byte[] zip = Ota.download(r, this::log);
             File dir = new File(getFilesDir(), "payload");
             deleteRec(dir);
@@ -302,7 +351,7 @@ public class MainActivity extends Activity {
             boolean ready = ck1.isChecked() && ck2.isChecked() && !busy;
             btnInstall.setEnabled(ready);
             btnInstall.setAlpha(ready ? 1f : 0.5f);
-            for (Button b : new Button[]{btnConnect, btnReboot, btnUninstall, btnStatus}) {
+            for (Button b : new Button[]{btnConnect, btnReboot, btnUninstall, btnStatus, btnLoadReleases}) {
                 b.setEnabled(!busy);
                 b.setAlpha(busy ? 0.5f : 1f);
             }

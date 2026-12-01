@@ -9,6 +9,8 @@ import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.io.File;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * MINI CarPlay HUD 설치 앱 (Windows/PC, Swing).
@@ -25,7 +27,9 @@ public class DesktopMain {
     private JRadioButton rbWired, rbWireless;
     private JCheckBox ck1, ck2;
     private JTextArea logArea;
-    private JButton btnConnect, btnInstall, btnReboot, btnUninstall, btnStatus;
+    private JButton btnConnect, btnInstall, btnReboot, btnUninstall, btnStatus, btnLoadReleases;
+    private JComboBox<String> releaseCombo;
+    private volatile List<Ota.Release> releases = new ArrayList<>();
     private volatile HuShell hu;
     private volatile boolean busy;
 
@@ -74,6 +78,19 @@ public class DesktopMain {
         ipRow.add(portField);
         ipRow.add(Box.createHorizontalGlue());
         root.add(ipRow);
+
+        root.add(section("설치 버전 (릴리스)"));
+        root.add(sub("'릴리스 불러오기'를 누르면 GitHub 버전 목록이 나옵니다. 맨 위가 최신이며, 원하는 버전을 골라 설치할 수 있습니다."));
+        JPanel relRow = row();
+        releaseCombo = new JComboBox<>(new String[]{"(릴리스 불러오기를 누르세요)"});
+        releaseCombo.setMaximumSize(new Dimension(360, 30));
+        releaseCombo.setPreferredSize(new Dimension(360, 28));
+        btnLoadReleases = button("릴리스 불러오기", CARD, e -> onLoadReleases());
+        relRow.add(releaseCombo);
+        relRow.add(Box.createHorizontalStrut(8));
+        relRow.add(btnLoadReleases);
+        relRow.add(Box.createHorizontalGlue());
+        root.add(relRow);
 
         root.add(section("동작"));
         JPanel actions = row();
@@ -136,8 +153,7 @@ public class DesktopMain {
         String ip = ipField.getText().trim();
         if (ip.isEmpty()) { log("· IP를 입력하세요."); return; }
         bg("설치", () -> {
-            log("· 최신 설치파일 확인(OTA)…");
-            Ota.Release r = Ota.fetchLatest(this::log);
+            Ota.Release r = pickRelease();
             byte[] zip = Ota.download(r, this::log);
             File dir = Files.createTempDirectory("minihud").toFile();
             Ota.unzipTo(zip, dir, this::log);
@@ -154,13 +170,39 @@ public class DesktopMain {
         String ip = ipField.getText().trim();
         if (ip.isEmpty()) { log("· IP를 입력하세요."); return; }
         bg("되돌리기", () -> {
-            Ota.Release r = Ota.fetchLatest(this::log);
+            Ota.Release r = pickRelease();
             byte[] zip = Ota.download(r, this::log);
             File dir = Files.createTempDirectory("minihud").toFile();
             Ota.unzipTo(zip, dir, this::log);
             connect(ip, port());
             new InstallEngine(hu, new File(dir, "carplay"), this::log).uninstall();
         });
+    }
+
+    private void onLoadReleases() {
+        if (busy) return;
+        bg("릴리스", () -> {
+            List<Ota.Release> rs = Ota.listReleases(this::log);
+            this.releases = rs;
+            SwingUtilities.invokeLater(() -> {
+                releaseCombo.removeAllItems();
+                if (rs.isEmpty()) releaseCombo.addItem("(릴리스 없음)");
+                else for (int i = 0; i < rs.size(); i++) releaseCombo.addItem(rs.get(i).tag + (i == 0 ? "  (최신)" : ""));
+            });
+        });
+    }
+
+    /** 콤보에서 고른 릴리스. 목록이 없으면 최신을 받아 쓴다. */
+    private Ota.Release pickRelease() throws Exception {
+        List<Ota.Release> rs = releases;
+        int idx = releaseCombo != null ? releaseCombo.getSelectedIndex() : -1;
+        if (rs != null && idx >= 0 && idx < rs.size()) {
+            Ota.Release r = rs.get(idx);
+            log("· 선택한 릴리스: " + r.tag);
+            return r;
+        }
+        log("· 선택된 릴리스가 없어 최신 릴리스를 받습니다.");
+        return Ota.fetchLatest(this::log);
     }
 
     private void onReboot() {
@@ -197,7 +239,7 @@ public class DesktopMain {
         SwingUtilities.invokeLater(() -> {
             boolean ready = ck1.isSelected() && ck2.isSelected() && !busy;
             btnInstall.setEnabled(ready);
-            for (JButton b : new JButton[]{btnConnect, btnReboot, btnUninstall, btnStatus}) b.setEnabled(!busy);
+            for (JButton b : new JButton[]{btnConnect, btnReboot, btnUninstall, btnStatus, btnLoadReleases}) b.setEnabled(!busy);
         });
     }
 

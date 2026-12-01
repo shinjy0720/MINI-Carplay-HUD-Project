@@ -84,21 +84,51 @@ public final class Ota {
         String api = "https://api.github.com/repos/" + OWNER + "/" + REPO + "/releases/latest";
         if (log != null) log.line("최신 릴리스 확인: " + api);
         String json = new String(get(api, log), "UTF-8");
+        Release r = parseRelease(json);
+        if (r == null) throw new IOException("릴리스에 payload(.zip) 자산이 없습니다. 릴리스가 빌드 완료됐는지 확인하세요.");
+        if (log != null) {
+            log.line("태그: " + (r.tag == null ? "(없음)" : r.tag));
+            log.line("payload: " + r.payloadUrl);
+            log.line("checksums: " + (r.sumsUrl == null ? "(없음)" : r.sumsUrl));
+        }
+        return r;
+    }
+
+    /**
+     * 사용 가능한 모든 릴리스를 최신순으로 돌려준다(앱에서 사용자가 선택). payload(.zip)
+     * 자산이 있는 릴리스만 포함. GitHub 기본 정렬(최신 발행 먼저)을 유지한다.
+     */
+    public static List<Release> listReleases(Log log) throws IOException {
+        String api = "https://api.github.com/repos/" + OWNER + "/" + REPO + "/releases?per_page=50";
+        if (log != null) log.line("릴리스 목록 확인: " + api);
+        String json = new String(get(api, log), "UTF-8");
+        List<Release> out = new ArrayList<>();
+        // 배열을 릴리스별로 나눈다: 각 릴리스 객체에 "tag_name"이 한 번씩 나타나므로
+        // 한 tag_name 위치부터 다음 tag_name 직전까지가 그 릴리스의 범위(자산 포함).
+        String key = "\"tag_name\"";
+        List<Integer> starts = new ArrayList<>();
+        int i = 0;
+        while ((i = json.indexOf(key, i)) >= 0) { starts.add(i); i += key.length(); }
+        for (int k = 0; k < starts.size(); k++) {
+            int from = starts.get(k);
+            int to = (k + 1 < starts.size()) ? starts.get(k + 1) : json.length();
+            Release r = parseRelease(json.substring(from, to));
+            if (r != null) out.add(r);
+        }
+        if (log != null) log.line("릴리스 " + out.size() + "개 발견.");
+        return out;
+    }
+
+    /** JSON 조각(릴리스 1개 범위)에서 Release를 만든다. payload(.zip)가 없으면 null. */
+    private static Release parseRelease(String json) {
         String tag = firstString(json, "tag_name");
-        List<String> urls = allStrings(json, "browser_download_url");
         String payload = null, sums = null;
-        for (String url : urls) {
+        for (String url : allStrings(json, "browser_download_url")) {
             String lower = url.toLowerCase();
             if (lower.endsWith("sha256sums.txt")) sums = url;
             else if (lower.endsWith(".zip")) payload = url;
         }
-        if (payload == null) throw new IOException("릴리스에 payload(.zip) 자산이 없습니다. 릴리스가 빌드 완료됐는지 확인하세요.");
-        if (log != null) {
-            log.line("태그: " + (tag == null ? "(없음)" : tag));
-            log.line("payload: " + payload);
-            log.line("checksums: " + (sums == null ? "(없음)" : sums));
-        }
-        return new Release(tag, payload, sums);
+        return payload == null ? null : new Release(tag, payload, sums);
     }
 
     // ---------------------------------------------------------------- 다운로드 + 검증
