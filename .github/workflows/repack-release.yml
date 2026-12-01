@@ -17,6 +17,10 @@ on:
         description: "업스트림 zip 경로(레포 기준)"
         required: true
         default: "upstream/nbtevo-carplay-advanced-1.6.0.zip"
+      apply_mini_menu:
+        description: "차량선택 메뉴를 MINI 3종으로 축소(true/false)"
+        required: true
+        default: "false"
 
 permissions:
   contents: write
@@ -42,6 +46,12 @@ jobs:
           test -n "$ROOT" || { echo "carplay-advanced.sh 를 찾지 못했습니다"; exit 1; }
           echo "upstream root: $ROOT"
           test -d "$ROOT/plugin" || { echo "plugin/ 폴더가 없습니다"; exit 1; }
+
+          # (선택) MINI 전용 차량선택 메뉴 패치 — 재컴파일 없이 XML/텍스트만 수정
+          if [ "${{ github.event.inputs.apply_mini_menu }}" = "true" ]; then
+            echo "MINI 메뉴 패치 적용…"
+            python3 patch/mini_menu.py "$ROOT/plugin"
+          fi
 
           # 우리 payload 포맷: carplay/ 안에 설치 스크립트 + 플러그인 파일 전부(평면) + 라이선스 + 버전
           cp "$ROOT/carplay-advanced.sh" out/carplay/
