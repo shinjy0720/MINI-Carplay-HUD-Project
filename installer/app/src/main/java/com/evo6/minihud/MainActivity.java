@@ -1,0 +1,382 @@
+package com.evo6.minihud;
+
+import android.app.Activity;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.net.Network;
+import android.os.Bundle;
+import android.text.method.ScrollingMovementMethod;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import com.evo6.minihud.core.HuShell;
+import com.evo6.minihud.core.InstallEngine;
+import com.evo6.minihud.core.Ota;
+
+import java.io.File;
+
+/**
+ * MINI CarPlay HUD 설치 앱 (안드로이드).
+ *
+ * 흐름: 유선/무선 선택 → 헤드유닛 IP·포트 → 연결 →
+ *   [설치] 최신 릴리스 OTA 다운로드(SHA-256 검증) → SSH 업로드(바이트 재검증) → 온유닛 설치 → 재부팅 안내
+ *   [되돌리기] uninstall, [재부팅], [상태확인]
+ *
+ * 앱은 그대로 두고 설치파일만 매번 GitHub 최신 릴리스에서 받는다(OTA).
+ */
+public class MainActivity extends Activity {
+
+    private static final int BG = 0xFF0E1B2E, CARD = 0xFF16273F, ACCENT = 0xFF2E7DFF,
+            TEXT = 0xFFE8EEF6, SUB = 0xFF9FB2C8, WARN = 0xFFFFB34D, OK = 0xFF46D17B, BAD = 0xFFFF6B6B;
+
+    private EditText ipField, portField;
+    private RadioGroup modeGroup;
+    private CheckBox ck1, ck2;
+    private TextView logView;
+    private ScrollView logScroll;
+    private Button btnInstall, btnUninstall, btnReboot, btnStatus, btnConnect;
+
+    private volatile HuShell hu;        // 열린 세션
+    private volatile boolean busy;
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        buildUi();
+    }
+
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        closeSession();
+    }
+
+    // ------------------------------------------------------------------ UI
+
+    private void buildUi() {
+        ScrollView root = new ScrollView(this);
+        root.setBackgroundColor(BG);
+        LinearLayout col = vbox();
+        int pad = dp(16);
+        col.setPadding(pad, pad, pad, pad);
+
+        col.addView(title("MINI CarPlay HUD 설치"));
+        col.addView(sub("CarPlay 길안내를 계기판·HUD에 표시하는 플러그인을 설치합니다. MINI 전용 · iDrive5/6, 아날로그/디지털 계기판 공용."));
+
+        // 시작 전 확인
+        col.addView(sectionLabel("시작 전 확인"));
+        ck1 = check("이 작업은 헤드유닛 고장의 위험이 있고, 작업의 책임은 본인에게 있습니다.");
+        ck2 = check("차량은 정차 상태에서 시동이 걸려 있어야 합니다.");
+        col.addView(ck1);
+        col.addView(ck2);
+        View.OnClickListener refresh = v -> refreshButtons();
+        ck1.setOnClickListener(refresh);
+        ck2.setOnClickListener(refresh);
+
+        // 연결
+        col.addView(sectionLabel("연결"));
+        modeGroup = new RadioGroup(this);
+        modeGroup.setOrientation(LinearLayout.HORIZONTAL);
+        RadioButton rbWired = radio("유선 (ENET/USB)");
+        RadioButton rbWireless = radio("무선 (Wi-Fi OBD)");
+        rbWired.setId(View.generateViewId());
+        rbWireless.setId(View.generateViewId());
+        modeGroup.addView(rbWired);
+        modeGroup.addView(rbWireless);
+        rbWired.setChecked(true);
+        col.addView(modeGroup);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        ipField = input("헤드유닛 IP (예: 169.254.199.99)", 3f);
+        portField = input("포트", 1f);
+        portField.setText("22");
+        row.addView(ipField);
+        row.addView(portField);
+        col.addView(row);
+
+        btnConnect = button("연결 / 상태확인", ACCENT, v -> onConnectStatus());
+        col.addView(btnConnect);
+
+        // 동작
+        col.addView(sectionLabel("동작"));
+        btnInstall = button("HUD 플러그인 설치", OK, v -> onInstall());
+        btnReboot = button("헤드유닛 재부팅", ACCENT, v -> onReboot());
+        btnUninstall = button("되돌리기 (제거)", WARN, v -> onUninstall());
+        btnStatus = button("상태확인", CARD, v -> onConnectStatus());
+        col.addView(btnInstall);
+        col.addView(btnReboot);
+        col.addView(btnUninstall);
+        col.addView(btnStatus);
+
+        // 로그
+        col.addView(sectionLabel("진행 로그"));
+        logView = new TextView(this);
+        logView.setTextColor(TEXT);
+        logView.setTextSize(12.5f);
+        logView.setTypeface(android.graphics.Typeface.MONOSPACE);
+        logView.setPadding(dp(10), dp(10), dp(10), dp(10));
+        logView.setMovementMethod(new ScrollingMovementMethod());
+        logScroll = new ScrollView(this);
+        logScroll.setBackgroundColor(CARD);
+        logScroll.addView(logView);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(260));
+        lp.topMargin = dp(6);
+        col.addView(withScrollbar(logScroll), lp);
+
+        root.addView(col);
+        setContentView(root);
+        log("준비됨. 연결 방식을 고르고 헤드유닛 IP를 입력한 뒤 '연결 / 상태확인'을 누르세요.");
+        refreshButtons();
+    }
+
+    /** 항상 보이는 파란 스크롤바 오버레이로 ScrollView를 감싼다. */
+    private FrameLayout withScrollbar(final ScrollView sv) {
+        sv.setVerticalScrollBarEnabled(false);
+        final FrameLayout fl = new FrameLayout(this);
+        fl.addView(sv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        final View bar = new View(this) {
+            { setWillNotDraw(false); }
+            private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas c) {
+                if (sv.getChildCount() == 0) return;
+                int content = sv.getChildAt(0).getHeight();
+                int view = sv.getHeight();
+                if (content <= view || view == 0) return;
+                int w = getWidth();
+                p.setColor(0x33FFFFFF);
+                c.drawRect(0, 0, w, getHeight(), p);
+                float ratio = (float) view / content;
+                float thumb = Math.max(dp(24), getHeight() * ratio);
+                float max = getHeight() - thumb;
+                float pos = max * ((float) sv.getScrollY() / (content - view));
+                p.setColor(ACCENT);
+                c.drawRoundRect(0, pos, w, pos + thumb, w / 2f, w / 2f, p);
+            }
+        };
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(dp(5), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END);
+        fl.addView(bar, blp);
+        sv.getViewTreeObserver().addOnScrollChangedListener(bar::invalidate);
+        sv.getViewTreeObserver().addOnGlobalLayoutListener(bar::invalidate);
+        return fl;
+    }
+
+    // ------------------------------------------------------------------ 동작
+
+    private int selectedMode() {
+        // 첫 라디오=유선(ETHERNET), 둘째=무선(WIFI)
+        return modeGroup.getChildAt(0) != null && ((RadioButton) modeGroup.getChildAt(0)).isChecked()
+                ? NetTools.MODE_ETHERNET : NetTools.MODE_WIFI;
+    }
+
+    private void onConnectStatus() {
+        if (busy) return;
+        final String ip = ipField.getText().toString().trim();
+        if (ip.isEmpty()) { log("· IP를 입력하세요."); return; }
+        final int port = parsePort();
+        final int mode = selectedMode();
+        bg("연결", () -> {
+            connect(ip, port, mode);
+            log("· 상태 조회 중…");
+            InstallEngine eng = new InstallEngine(hu, null, this::log);
+            try {
+                String st = eng.status();
+                for (String ln : st.split("\n")) if (!ln.isEmpty()) log("  │ " + ln);
+            } catch (Exception e) {
+                // status 는 payload(스크립트)가 필요하므로, payload 없으면 노드 확인만.
+                eng.detectNode();
+                log("· 연결 OK (상태 상세는 설치 payload가 있을 때 표시됩니다).");
+            }
+        });
+    }
+
+    private void onInstall() {
+        if (busy) return;
+        if (!ck1.isChecked() || !ck2.isChecked()) { log("· 시작 전 확인 두 항목에 모두 체크하세요."); return; }
+        final String ip = ipField.getText().toString().trim();
+        if (ip.isEmpty()) { log("· IP를 입력하세요."); return; }
+        final int port = parsePort();
+        final int mode = selectedMode();
+        bg("설치", () -> {
+            log("· 최신 설치파일 확인(OTA)…");
+            Ota.Release r = Ota.fetchLatest(this::log);
+            byte[] zip = Ota.download(r, this::log);
+            File dir = new File(getFilesDir(), "payload");
+            deleteRec(dir);
+            Ota.unzipTo(zip, dir, this::log);
+            File carplay = new File(dir, "carplay");
+            if (!carplay.isDirectory()) throw new Exception("payload 안에 carplay 폴더가 없습니다.");
+
+            connect(ip, port, mode);
+            InstallEngine eng = new InstallEngine(hu, carplay, this::log);
+            boolean ok = eng.install();
+            if (ok) log("· 설치 완료. HUD 메뉴 반영을 위해 '헤드유닛 재부팅'을 눌러주세요(길안내는 다음 CarPlay 연결부터 바로 표시).");
+            else log("· 설치가 완료되지 않았습니다. 로그를 확인하세요.");
+        });
+    }
+
+    private void onUninstall() {
+        if (busy) return;
+        final String ip = ipField.getText().toString().trim();
+        if (ip.isEmpty()) { log("· IP를 입력하세요."); return; }
+        final int port = parsePort();
+        final int mode = selectedMode();
+        bg("되돌리기", () -> {
+            log("· 최신 설치파일 확인(되돌리기용 스크립트)…");
+            Ota.Release r = Ota.fetchLatest(this::log);
+            byte[] zip = Ota.download(r, this::log);
+            File dir = new File(getFilesDir(), "payload");
+            deleteRec(dir);
+            Ota.unzipTo(zip, dir, this::log);
+            File carplay = new File(dir, "carplay");
+            connect(ip, port, mode);
+            new InstallEngine(hu, carplay, this::log).uninstall();
+        });
+    }
+
+    private void onReboot() {
+        if (busy) return;
+        final String ip = ipField.getText().toString().trim();
+        if (ip.isEmpty()) { log("· IP를 입력하세요."); return; }
+        final int port = parsePort();
+        final int mode = selectedMode();
+        bg("재부팅", () -> {
+            connect(ip, port, mode);
+            new InstallEngine(hu, null, this::log).reboot();
+        });
+    }
+
+    // ------------------------------------------------------------------ 연결/백그라운드
+
+    private void connect(String ip, int port, int mode) throws Exception {
+        closeSession();
+        Network net = NetTools.find(this, mode);
+        if (net == null && mode != NetTools.MODE_DEFAULT)
+            log("· 선택한 네트워크를 찾지 못해 기본 경로로 시도합니다.");
+        log("· 접속: " + ip + ":" + port + (mode == NetTools.MODE_ETHERNET ? " (유선)" : " (무선)"));
+        hu = HuShell.connect(ip, port, "root", "", NetTools.jsch(net, 15000), 20000);
+        log("· SSH 연결됨.");
+    }
+
+    private void closeSession() {
+        HuShell h = hu;
+        hu = null;
+        if (h != null) h.close();
+    }
+
+    private interface Task { void run() throws Exception; }
+
+    private void bg(final String what, final Task task) {
+        busy = true;
+        refreshButtons();
+        new Thread(() -> {
+            try {
+                task.run();
+            } catch (Exception e) {
+                log("✗ " + what + " 실패: " + e.getMessage());
+            } finally {
+                busy = false;
+                runOnUiThread(this::refreshButtons);
+            }
+        }, "minihud-" + what).start();
+    }
+
+    // ------------------------------------------------------------------ 헬퍼
+
+    private int parsePort() {
+        try { return Integer.parseInt(portField.getText().toString().trim()); } catch (Exception e) { return 22; }
+    }
+
+    private void refreshButtons() {
+        runOnUiThread(() -> {
+            boolean ready = ck1.isChecked() && ck2.isChecked() && !busy;
+            btnInstall.setEnabled(ready);
+            btnInstall.setAlpha(ready ? 1f : 0.5f);
+            for (Button b : new Button[]{btnConnect, btnReboot, btnUninstall, btnStatus}) {
+                b.setEnabled(!busy);
+                b.setAlpha(busy ? 0.5f : 1f);
+            }
+        });
+    }
+
+    private void log(final String s) {
+        runOnUiThread(() -> {
+            logView.append(s + "\n");
+            logScroll.post(() -> logScroll.fullScroll(View.FOCUS_DOWN));
+        });
+    }
+
+    private void deleteRec(File f) {
+        if (f == null || !f.exists()) return;
+        if (f.isDirectory()) { File[] ch = f.listFiles(); if (ch != null) for (File c : ch) deleteRec(c); }
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
+    }
+
+    // --- 위젯 팩토리 ---
+    private LinearLayout vbox() { LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); return l; }
+    private int dp(int v) { return Math.round(getResources().getDisplayMetrics().density * v); }
+
+    private TextView title(String s) {
+        TextView t = new TextView(this);
+        t.setText(s); t.setTextColor(TEXT); t.setTextSize(20f);
+        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        return t;
+    }
+    private TextView sub(String s) {
+        TextView t = new TextView(this);
+        t.setText(s); t.setTextColor(SUB); t.setTextSize(12.5f);
+        t.setPadding(0, dp(4), 0, dp(4));
+        return t;
+    }
+    private TextView sectionLabel(String s) {
+        TextView t = new TextView(this);
+        t.setText(s); t.setTextColor(ACCENT); t.setTextSize(13.5f);
+        t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        t.setPadding(0, dp(14), 0, dp(4));
+        return t;
+    }
+    private CheckBox check(String s) {
+        CheckBox c = new CheckBox(this);
+        c.setText(s); c.setTextColor(TEXT); c.setTextSize(13f);
+        c.setPadding(dp(6), dp(4), 0, dp(4));
+        return c;
+    }
+    private RadioButton radio(String s) {
+        RadioButton r = new RadioButton(this);
+        r.setText(s); r.setTextColor(TEXT); r.setTextSize(13f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        r.setLayoutParams(lp);
+        return r;
+    }
+    private EditText input(String hint, float weight) {
+        EditText e = new EditText(this);
+        e.setHint(hint); e.setTextColor(TEXT); e.setHintTextColor(SUB); e.setTextSize(13f);
+        e.setSingleLine(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, weight);
+        lp.rightMargin = dp(6);
+        e.setLayoutParams(lp);
+        return e;
+    }
+    private Button button(String s, int color, View.OnClickListener onClick) {
+        Button b = new Button(this);
+        b.setText(s); b.setAllCaps(false); b.setTextColor(0xFF08121F); b.setTextSize(14f);
+        b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        b.setBackgroundColor(color);
+        b.setOnClickListener(onClick);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(6);
+        b.setLayoutParams(lp);
+        return b;
+    }
+}

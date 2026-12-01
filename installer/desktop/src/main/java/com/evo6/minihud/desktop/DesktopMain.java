@@ -1,0 +1,227 @@
+package com.evo6.minihud.desktop;
+
+import com.evo6.minihud.core.HuShell;
+import com.evo6.minihud.core.InstallEngine;
+import com.evo6.minihud.core.Ota;
+
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import java.awt.*;
+import java.io.File;
+import java.nio.file.Files;
+
+/**
+ * MINI CarPlay HUD 설치 앱 (Windows/PC, Swing).
+ *
+ * 안드로이드판과 동일한 흐름: 유선/무선 선택 → IP·포트 → 연결 →
+ *   설치(OTA 다운로드+검증 → SSH 업로드+재검증 → 온유닛 설치) / 되돌리기 / 재부팅 / 상태확인.
+ */
+public class DesktopMain {
+
+    private static final Color BG = new Color(0x0E1B2E), CARD = new Color(0x16273F), ACCENT = new Color(0x2E7DFF),
+            TEXT = new Color(0xE8EEF6), SUB = new Color(0x9FB2C8), OK = new Color(0x46D17B), WARN = new Color(0xFFB34D);
+
+    private JTextField ipField, portField;
+    private JRadioButton rbWired, rbWireless;
+    private JCheckBox ck1, ck2;
+    private JTextArea logArea;
+    private JButton btnConnect, btnInstall, btnReboot, btnUninstall, btnStatus;
+    private volatile HuShell hu;
+    private volatile boolean busy;
+
+    public static void main(String[] args) {
+        try { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()); } catch (Exception ignored) {}
+        SwingUtilities.invokeLater(() -> new DesktopMain().build());
+    }
+
+    private void build() {
+        JFrame f = new JFrame("MINI CarPlay HUD 설치");
+        f.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+
+        JPanel root = new JPanel();
+        root.setLayout(new BoxLayout(root, BoxLayout.Y_AXIS));
+        root.setBackground(BG);
+        root.setBorder(new EmptyBorder(16, 16, 16, 16));
+
+        root.add(title("MINI CarPlay HUD 설치"));
+        root.add(sub("CarPlay 길안내를 계기판·HUD에 표시하는 플러그인을 설치합니다. MINI 전용 · iDrive5/6, 아날로그/디지털 계기판 공용."));
+
+        root.add(section("시작 전 확인"));
+        ck1 = check("이 작업은 헤드유닛 고장의 위험이 있고, 작업의 책임은 본인에게 있습니다.");
+        ck2 = check("차량은 정차 상태에서 시동이 걸려 있어야 합니다.");
+        ck1.addActionListener(e -> refresh());
+        ck2.addActionListener(e -> refresh());
+        root.add(ck1);
+        root.add(ck2);
+
+        root.add(section("연결"));
+        JPanel modeRow = row();
+        rbWired = radio("유선 (ENET/USB)");
+        rbWireless = radio("무선 (Wi-Fi OBD)");
+        ButtonGroup bg = new ButtonGroup();
+        bg.add(rbWired); bg.add(rbWireless);
+        rbWired.setSelected(true);
+        modeRow.add(rbWired); modeRow.add(rbWireless);
+        modeRow.add(Box.createHorizontalGlue());
+        root.add(modeRow);
+
+        JPanel ipRow = row();
+        ipField = field("169.254.199.99", 220);
+        portField = field("22", 70);
+        ipRow.add(label("IP"));
+        ipRow.add(ipField);
+        ipRow.add(label("  포트"));
+        ipRow.add(portField);
+        ipRow.add(Box.createHorizontalGlue());
+        root.add(ipRow);
+
+        root.add(section("동작"));
+        JPanel actions = row();
+        btnConnect = button("연결 / 상태확인", ACCENT, e -> onConnectStatus());
+        btnInstall = button("HUD 설치", OK, e -> onInstall());
+        btnReboot = button("재부팅", ACCENT, e -> onReboot());
+        btnUninstall = button("되돌리기", WARN, e -> onUninstall());
+        btnStatus = button("상태확인", CARD, e -> onConnectStatus());
+        actions.add(btnConnect); actions.add(btnInstall); actions.add(btnReboot);
+        actions.add(btnUninstall); actions.add(btnStatus);
+        actions.add(Box.createHorizontalGlue());
+        root.add(actions);
+
+        root.add(section("진행 로그"));
+        logArea = new JTextArea(16, 70);
+        logArea.setEditable(false);
+        logArea.setBackground(CARD);
+        logArea.setForeground(TEXT);
+        logArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+        logArea.setMargin(new Insets(8, 8, 8, 8));
+        JScrollPane sp = new JScrollPane(logArea);
+        sp.setBorder(BorderFactory.createLineBorder(CARD));
+        sp.setAlignmentX(Component.LEFT_ALIGNMENT);
+        root.add(sp);
+
+        f.setContentPane(root);
+        f.pack();
+        // 스크롤 없이 한눈에 보이도록 화면 안에서 적당히 키운다.
+        Dimension pref = f.getPreferredSize();
+        Dimension screen = Toolkit.getDefaultToolkit().getScreenSize();
+        f.setSize(Math.min(pref.width + 20, screen.width - 80),
+                Math.min(Math.max(pref.height, 640), screen.height - 80));
+        f.setLocationRelativeTo(null);
+        f.setVisible(true);
+
+        log("준비됨. 연결 방식을 고르고 헤드유닛 IP를 입력한 뒤 '연결 / 상태확인'을 누르세요.");
+        refresh();
+    }
+
+    // ------------------------------------------------------------------ 동작
+
+    private int mode() { return rbWired.isSelected() ? DesktopNet.MODE_WIRED : DesktopNet.MODE_WIRELESS; }
+    private int port() { try { return Integer.parseInt(portField.getText().trim()); } catch (Exception e) { return 22; } }
+
+    private void onConnectStatus() {
+        if (busy) return;
+        String ip = ipField.getText().trim();
+        if (ip.isEmpty()) { log("· IP를 입력하세요."); return; }
+        bg("연결", () -> {
+            connect(ip, port());
+            InstallEngine eng = new InstallEngine(hu, null, this::log);
+            eng.detectNode();
+            log("· 연결 OK.");
+        });
+    }
+
+    private void onInstall() {
+        if (busy) return;
+        if (!ck1.isSelected() || !ck2.isSelected()) { log("· 시작 전 확인 두 항목에 모두 체크하세요."); return; }
+        String ip = ipField.getText().trim();
+        if (ip.isEmpty()) { log("· IP를 입력하세요."); return; }
+        bg("설치", () -> {
+            log("· 최신 설치파일 확인(OTA)…");
+            Ota.Release r = Ota.fetchLatest(this::log);
+            byte[] zip = Ota.download(r, this::log);
+            File dir = Files.createTempDirectory("minihud").toFile();
+            Ota.unzipTo(zip, dir, this::log);
+            File carplay = new File(dir, "carplay");
+            if (!carplay.isDirectory()) throw new Exception("payload 안에 carplay 폴더가 없습니다.");
+            connect(ip, port());
+            boolean ok = new InstallEngine(hu, carplay, this::log).install();
+            if (ok) log("· 설치 완료. HUD 메뉴 반영을 위해 '재부팅'을 눌러주세요(길안내는 다음 CarPlay 연결부터).");
+        });
+    }
+
+    private void onUninstall() {
+        if (busy) return;
+        String ip = ipField.getText().trim();
+        if (ip.isEmpty()) { log("· IP를 입력하세요."); return; }
+        bg("되돌리기", () -> {
+            Ota.Release r = Ota.fetchLatest(this::log);
+            byte[] zip = Ota.download(r, this::log);
+            File dir = Files.createTempDirectory("minihud").toFile();
+            Ota.unzipTo(zip, dir, this::log);
+            connect(ip, port());
+            new InstallEngine(hu, new File(dir, "carplay"), this::log).uninstall();
+        });
+    }
+
+    private void onReboot() {
+        if (busy) return;
+        String ip = ipField.getText().trim();
+        if (ip.isEmpty()) { log("· IP를 입력하세요."); return; }
+        bg("재부팅", () -> {
+            connect(ip, port());
+            new InstallEngine(hu, null, this::log).reboot();
+        });
+    }
+
+    private void connect(String ip, int port) throws Exception {
+        closeSession();
+        log("· 접속: " + ip + ":" + port + (mode() == DesktopNet.MODE_WIRED ? " (유선)" : " (무선)"));
+        hu = HuShell.connect(ip, port, "root", "", DesktopNet.jsch(15000), 20000);
+        log("· SSH 연결됨.");
+    }
+
+    private void closeSession() { HuShell h = hu; hu = null; if (h != null) h.close(); }
+
+    private interface Task { void run() throws Exception; }
+
+    private void bg(String what, Task task) {
+        busy = true; refresh();
+        new Thread(() -> {
+            try { task.run(); }
+            catch (Exception e) { log("✗ " + what + " 실패: " + e.getMessage()); }
+            finally { busy = false; SwingUtilities.invokeLater(this::refresh); }
+        }, "minihud-" + what).start();
+    }
+
+    private void refresh() {
+        SwingUtilities.invokeLater(() -> {
+            boolean ready = ck1.isSelected() && ck2.isSelected() && !busy;
+            btnInstall.setEnabled(ready);
+            for (JButton b : new JButton[]{btnConnect, btnReboot, btnUninstall, btnStatus}) b.setEnabled(!busy);
+        });
+    }
+
+    private void log(String s) {
+        SwingUtilities.invokeLater(() -> {
+            logArea.append(s + "\n");
+            logArea.setCaretPosition(logArea.getDocument().getLength());
+        });
+    }
+
+    // --- 위젯 ---
+    private JLabel title(String s) { JLabel l = new JLabel(s); l.setForeground(TEXT); l.setFont(l.getFont().deriveFont(Font.BOLD, 20f)); l.setAlignmentX(Component.LEFT_ALIGNMENT); return l; }
+    private JLabel sub(String s) { JLabel l = new JLabel("<html><body style='width:560px'>" + s + "</body></html>"); l.setForeground(SUB); l.setAlignmentX(Component.LEFT_ALIGNMENT); l.setBorder(new EmptyBorder(4, 0, 8, 0)); return l; }
+    private JLabel section(String s) { JLabel l = new JLabel(s); l.setForeground(ACCENT); l.setFont(l.getFont().deriveFont(Font.BOLD, 13f)); l.setAlignmentX(Component.LEFT_ALIGNMENT); l.setBorder(new EmptyBorder(12, 0, 4, 0)); return l; }
+    private JLabel label(String s) { JLabel l = new JLabel(s); l.setForeground(TEXT); return l; }
+    private JCheckBox check(String s) { JCheckBox c = new JCheckBox(s); c.setForeground(TEXT); c.setBackground(BG); c.setAlignmentX(Component.LEFT_ALIGNMENT); return c; }
+    private JRadioButton radio(String s) { JRadioButton r = new JRadioButton(s); r.setForeground(TEXT); r.setBackground(BG); return r; }
+    private JPanel row() { JPanel p = new JPanel(); p.setLayout(new BoxLayout(p, BoxLayout.X_AXIS)); p.setBackground(BG); p.setAlignmentX(Component.LEFT_ALIGNMENT); p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40)); return p; }
+    private JTextField field(String val, int w) { JTextField t = new JTextField(val); t.setMaximumSize(new Dimension(w, 30)); t.setPreferredSize(new Dimension(w, 28)); return t; }
+    private JButton button(String s, Color c, java.awt.event.ActionListener a) {
+        JButton b = new JButton(s); b.setBackground(c); b.setForeground(new Color(0x08121F));
+        b.setFont(b.getFont().deriveFont(Font.BOLD, 13f)); b.setFocusPainted(false);
+        b.setBorder(new EmptyBorder(8, 12, 8, 12)); b.addActionListener(a);
+        b.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createEmptyBorder(0, 0, 0, 6), b.getBorder()));
+        return b;
+    }
+}
