@@ -417,9 +417,15 @@ public class MainActivity extends Activity {
         e.setLayoutParams(lp);
         return e;
     }
+    private static boolean isDark(int c) {
+        int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+        return (0.299 * r + 0.587 * g + 0.114 * b) < 140;   // 어두운 배경이면 true
+    }
+
     private Button button(String s, int color, View.OnClickListener onClick) {
         Button b = new Button(this);
-        b.setText(s); b.setAllCaps(false); b.setTextColor(0xFF08121F); b.setTextSize(14f);
+        b.setText(s); b.setAllCaps(false);
+        b.setTextColor(isDark(color) ? 0xFFFFFFFF : 0xFF08121F); b.setTextSize(14f);
         b.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         b.setBackgroundColor(color);
         b.setOnClickListener(onClick);

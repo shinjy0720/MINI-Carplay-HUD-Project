@@ -259,8 +259,13 @@ public class DesktopMain {
     private JRadioButton radio(String s) { JRadioButton r = new JRadioButton(s); r.setForeground(TEXT); r.setBackground(BG); return r; }
     private JPanel row() { JPanel p = new JPanel(); p.setLayout(new BoxLayout(p, BoxLayout.X_AXIS)); p.setBackground(BG); p.setAlignmentX(Component.LEFT_ALIGNMENT); p.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40)); return p; }
     private JTextField field(String val, int w) { JTextField t = new JTextField(val); t.setMaximumSize(new Dimension(w, 30)); t.setPreferredSize(new Dimension(w, 28)); return t; }
+    private static boolean isDark(Color c) {
+        return (0.299 * c.getRed() + 0.587 * c.getGreen() + 0.114 * c.getBlue()) < 140;
+    }
     private JButton button(String s, Color c, java.awt.event.ActionListener a) {
-        JButton b = new JButton(s); b.setBackground(c); b.setForeground(new Color(0x08121F));
+        JButton b = new JButton(s); b.setBackground(c);
+        b.setForeground(isDark(c) ? Color.WHITE : new Color(0x08121F));
+        b.setOpaque(true); b.setContentAreaFilled(true);
         b.setFont(b.getFont().deriveFont(Font.BOLD, 13f)); b.setFocusPainted(false);
         b.setBorder(new EmptyBorder(8, 12, 8, 12)); b.addActionListener(a);
         b.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createEmptyBorder(0, 0, 0, 6), b.getBorder()));
