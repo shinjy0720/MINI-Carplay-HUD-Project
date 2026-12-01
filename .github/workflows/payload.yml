@@ -1,11 +1,12 @@
 name: Build payload + release
 
 # HUD 플러그인을 빌드해 설치 payload(zip + SHA256SUMS)를 만든다.
-# 태그(v*)를 올리면 Release 로 발행 → 앱이 "최신 릴리스"에서 받아 설치(OTA).
+# 릴리스를 발행/수정하면 그 릴리스에 payload 자산을 자동 첨부(태그 대소문자 무관).
+# 앱은 "최신 릴리스"에서 payload를 받아 설치(OTA).
 on:
+  release:
+    types: [published, edited]
   workflow_dispatch:
-  push:
-    tags: ['v*']
 
 permissions:
   contents: write
@@ -13,6 +14,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name }}
     steps:
       - uses: actions/checkout@v4
 
@@ -26,15 +29,14 @@ jobs:
           LLD=$(command -v ld.lld) zsh build.sh
           echo "== built plugin/ =="
           ls -l plugin
-          # 금지 심볼(aeabi undefined) 검사
           if objdump -T plugin/libCarPlayMenu.so plugin/libcppinch.so 2>/dev/null | grep UND | grep -q aeabi; then
             echo "ERROR: undefined aeabi symbols"; exit 1
           fi
 
       - name: Assemble payload
         run: |
-          VER="1.0.${GITHUB_RUN_NUMBER}"
-          [ "${GITHUB_REF##*/}" != "$GITHUB_REF" ] && case "$GITHUB_REF" in refs/tags/*) VER="${GITHUB_REF#refs/tags/}";; esac
+          VER="${RELEASE_TAG:-1.0.$GITHUB_RUN_NUMBER}"
+          echo "payload version: $VER"
           mkdir -p payload-out/carplay
           cp plugin-src/plugin/*.so payload-out/carplay/
           cp plugin-src/plugin/*.xml plugin-src/plugin/*.manifest plugin-src/plugin/*.zip plugin-src/plugin/*.sh payload-out/carplay/
@@ -51,10 +53,11 @@ jobs:
             mini-hud-payload-*.zip
             SHA256SUMS.txt
 
-      - name: Publish release (tag v*)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Attach to release
+        if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.event.release.tag_name }}
           files: |
             mini-hud-payload-*.zip
             SHA256SUMS.txt
