@@ -50,7 +50,7 @@ public class MainActivity extends Activity {
     private CheckBox ck1, ck2;
     private TextView logView;
     private ScrollView logScroll;
-    private Button btnInstall, btnUninstall, btnReboot, btnStatus, btnConnect, btnLoadReleases;
+    private Button btnInstall, btnUninstall, btnReboot, btnStatus, btnConnect, btnLoadReleases, btnPrefetch;
     private Spinner releaseSpinner;
     private volatile List<Ota.Release> releases = new ArrayList<>();
 
@@ -122,6 +122,9 @@ public class MainActivity extends Activity {
         col.addView(releaseSpinner);
         btnLoadReleases = button("릴리스 불러오기", CARD, v -> onLoadReleases());
         col.addView(btnLoadReleases);
+        btnPrefetch = button("미리 받기 (캐시)", CARD, v -> onPrefetch());
+        col.addView(btnPrefetch);
+        col.addView(sub("인터넷 될 때 미리 받아두면, 차에서 인터넷 없이도(무선 OBD) 바로 설치됩니다."));
 
         // 동작
         col.addView(sectionLabel("동작"));
@@ -227,6 +230,33 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void onPrefetch() {
+        if (busy) return;
+        bg("미리받기", () -> {
+            Ota.Release r = pickRelease();
+            ensurePayload(r);
+            log("· 미리 받기 완료: " + r.tag + " — 이제 인터넷 없이도 설치할 수 있습니다.");
+        });
+    }
+
+    /** 선택 버전의 payload(carplay 폴더)를 돌려준다. 캐시에 있으면 그대로, 없으면 받아서 캐시에 저장. */
+    private File ensurePayload(Ota.Release r) throws Exception {
+        File base = new File(getFilesDir(), "cache/" + safeTag(r.tag));
+        File carplay = new File(base, "carplay");
+        File marker = new File(carplay, "carplay-advanced.sh");
+        if (marker.isFile()) { log("· 캐시 사용: " + r.tag + " (다운로드 생략)"); return carplay; }
+        log("· 다운로드: " + r.tag);
+        byte[] zip = Ota.download(r, this::log);
+        deleteRec(base);
+        //noinspection ResultOfMethodCallIgnored
+        base.mkdirs();
+        Ota.unzipTo(zip, base, this::log);
+        if (!marker.isFile()) throw new Exception("payload 안에 carplay 폴더가 없습니다.");
+        return carplay;
+    }
+
+    private String safeTag(String t) { return t == null ? "latest" : t.replaceAll("[^A-Za-z0-9._-]", "_"); }
+
     /** 스피너에서 고른 릴리스. 목록이 없으면 최신을 받아 쓴다. */
     private Ota.Release pickRelease() throws Exception {
         List<Ota.Release> rs = releases;
@@ -259,14 +289,7 @@ public class MainActivity extends Activity {
         final int port = parsePort();
         final int mode = selectedMode();
         bg("설치", () -> {
-            Ota.Release r = pickRelease();
-            byte[] zip = Ota.download(r, this::log);
-            File dir = new File(getFilesDir(), "payload");
-            deleteRec(dir);
-            Ota.unzipTo(zip, dir, this::log);
-            File carplay = new File(dir, "carplay");
-            if (!carplay.isDirectory()) throw new Exception("payload 안에 carplay 폴더가 없습니다.");
-
+            File carplay = ensurePayload(pickRelease());
             connect(ip, port, mode);
             InstallEngine eng = new InstallEngine(hu, carplay, this::log);
             boolean ok = eng.install();
@@ -282,12 +305,7 @@ public class MainActivity extends Activity {
         final int port = parsePort();
         final int mode = selectedMode();
         bg("되돌리기", () -> {
-            Ota.Release r = pickRelease();
-            byte[] zip = Ota.download(r, this::log);
-            File dir = new File(getFilesDir(), "payload");
-            deleteRec(dir);
-            Ota.unzipTo(zip, dir, this::log);
-            File carplay = new File(dir, "carplay");
+            File carplay = ensurePayload(pickRelease());
             connect(ip, port, mode);
             new InstallEngine(hu, carplay, this::log).uninstall();
         });
@@ -351,7 +369,7 @@ public class MainActivity extends Activity {
             boolean ready = ck1.isChecked() && ck2.isChecked() && !busy;
             btnInstall.setEnabled(ready);
             btnInstall.setAlpha(ready ? 1f : 0.5f);
-            for (Button b : new Button[]{btnConnect, btnReboot, btnUninstall, btnStatus, btnLoadReleases}) {
+            for (Button b : new Button[]{btnConnect, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch}) {
                 b.setEnabled(!busy);
                 b.setAlpha(busy ? 0.5f : 1f);
             }

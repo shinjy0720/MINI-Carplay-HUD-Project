@@ -27,7 +27,7 @@ public class DesktopMain {
     private JRadioButton rbWired, rbWireless;
     private JCheckBox ck1, ck2;
     private JTextArea logArea;
-    private JButton btnConnect, btnInstall, btnReboot, btnUninstall, btnStatus, btnLoadReleases;
+    private JButton btnConnect, btnInstall, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch;
     private JComboBox<String> releaseCombo;
     private volatile List<Ota.Release> releases = new ArrayList<>();
     private volatile HuShell hu;
@@ -86,11 +86,15 @@ public class DesktopMain {
         releaseCombo.setMaximumSize(new Dimension(360, 30));
         releaseCombo.setPreferredSize(new Dimension(360, 28));
         btnLoadReleases = button("릴리스 불러오기", CARD, e -> onLoadReleases());
+        btnPrefetch = button("미리 받기(캐시)", CARD, e -> onPrefetch());
         relRow.add(releaseCombo);
         relRow.add(Box.createHorizontalStrut(8));
         relRow.add(btnLoadReleases);
+        relRow.add(Box.createHorizontalStrut(6));
+        relRow.add(btnPrefetch);
         relRow.add(Box.createHorizontalGlue());
         root.add(relRow);
+        root.add(sub("인터넷 될 때 미리 받아두면, 차에서 인터넷 없이도(무선 OBD) 바로 설치됩니다."));
 
         root.add(section("동작"));
         JPanel actions = row();
@@ -153,12 +157,7 @@ public class DesktopMain {
         String ip = ipField.getText().trim();
         if (ip.isEmpty()) { log("· IP를 입력하세요."); return; }
         bg("설치", () -> {
-            Ota.Release r = pickRelease();
-            byte[] zip = Ota.download(r, this::log);
-            File dir = Files.createTempDirectory("minihud").toFile();
-            Ota.unzipTo(zip, dir, this::log);
-            File carplay = new File(dir, "carplay");
-            if (!carplay.isDirectory()) throw new Exception("payload 안에 carplay 폴더가 없습니다.");
+            File carplay = ensurePayload(pickRelease());
             connect(ip, port());
             boolean ok = new InstallEngine(hu, carplay, this::log).install();
             if (ok) log("· 설치 완료. HUD 메뉴 반영을 위해 '재부팅'을 눌러주세요(길안내는 다음 CarPlay 연결부터).");
@@ -170,12 +169,9 @@ public class DesktopMain {
         String ip = ipField.getText().trim();
         if (ip.isEmpty()) { log("· IP를 입력하세요."); return; }
         bg("되돌리기", () -> {
-            Ota.Release r = pickRelease();
-            byte[] zip = Ota.download(r, this::log);
-            File dir = Files.createTempDirectory("minihud").toFile();
-            Ota.unzipTo(zip, dir, this::log);
+            File carplay = ensurePayload(pickRelease());
             connect(ip, port());
-            new InstallEngine(hu, new File(dir, "carplay"), this::log).uninstall();
+            new InstallEngine(hu, carplay, this::log).uninstall();
         });
     }
 
@@ -190,6 +186,39 @@ public class DesktopMain {
                 else for (int i = 0; i < rs.size(); i++) releaseCombo.addItem(rs.get(i).tag + (i == 0 ? "  (최신)" : ""));
             });
         });
+    }
+
+    private void onPrefetch() {
+        if (busy) return;
+        bg("미리받기", () -> {
+            Ota.Release r = pickRelease();
+            ensurePayload(r);
+            log("· 미리 받기 완료: " + r.tag + " — 이제 인터넷 없이도 설치할 수 있습니다.");
+        });
+    }
+
+    /** 선택 버전의 payload(carplay 폴더). 캐시에 있으면 그대로, 없으면 받아서 캐시에 저장. */
+    private File ensurePayload(Ota.Release r) throws Exception {
+        File base = new File(new File(System.getProperty("user.home"), ".minihud/cache"), safeTag(r.tag));
+        File carplay = new File(base, "carplay");
+        File marker = new File(carplay, "carplay-advanced.sh");
+        if (marker.isFile()) { log("· 캐시 사용: " + r.tag + " (다운로드 생략)"); return carplay; }
+        log("· 다운로드: " + r.tag);
+        byte[] zip = Ota.download(r, this::log);
+        deleteRec(base);
+        base.mkdirs();
+        Ota.unzipTo(zip, base, this::log);
+        if (!marker.isFile()) throw new Exception("payload 안에 carplay 폴더가 없습니다.");
+        return carplay;
+    }
+
+    private static String safeTag(String t) { return t == null ? "latest" : t.replaceAll("[^A-Za-z0-9._-]", "_"); }
+
+    private static void deleteRec(File f) {
+        if (f == null || !f.exists()) return;
+        if (f.isDirectory()) { File[] ch = f.listFiles(); if (ch != null) for (File c : ch) deleteRec(c); }
+        //noinspection ResultOfMethodCallIgnored
+        f.delete();
     }
 
     /** 콤보에서 고른 릴리스. 목록이 없으면 최신을 받아 쓴다. */
@@ -239,7 +268,7 @@ public class DesktopMain {
         SwingUtilities.invokeLater(() -> {
             boolean ready = ck1.isSelected() && ck2.isSelected() && !busy;
             btnInstall.setEnabled(ready);
-            for (JButton b : new JButton[]{btnConnect, btnReboot, btnUninstall, btnStatus, btnLoadReleases}) b.setEnabled(!busy);
+            for (JButton b : new JButton[]{btnConnect, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch}) b.setEnabled(!busy);
         });
     }
 
