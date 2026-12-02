@@ -23,7 +23,7 @@ public class DesktopMain {
     private static final Color BG = new Color(0x0E1B2E), CARD = new Color(0x16273F), ACCENT = new Color(0x2E7DFF),
             TEXT = new Color(0xE8EEF6), SUB = new Color(0x9FB2C8), OK = new Color(0x46D17B), WARN = new Color(0xFFB34D);
 
-    private JTextField ipField, portField;
+    private JTextField ipField, portField, passField;
     private JRadioButton rbWired, rbWireless;
     private JCheckBox ck1, ck2;
     private JTextArea logArea;
@@ -47,7 +47,15 @@ public class DesktopMain {
         root.setBackground(BG);
         root.setBorder(new EmptyBorder(16, 16, 16, 16));
 
-        root.add(title("MINI CarPlay HUD 설치"));
+        JPanel head = row();
+        JLabel t = title("MINI CarPlay HUD 설치");
+        JLabel by = new JLabel("  Made by 'I LOVE MINI' Musthav");
+        by.setForeground(ACCENT);
+        by.setFont(by.getFont().deriveFont(Font.BOLD, 12f));
+        head.add(t);
+        head.add(by);
+        head.add(Box.createHorizontalGlue());
+        root.add(head);
         root.add(sub("CarPlay 길안내를 계기판·HUD에 표시하는 플러그인을 설치합니다. MINI 전용 · iDrive5/6, 아날로그/디지털 계기판 공용."));
 
         root.add(section("시작 전 확인"));
@@ -78,6 +86,14 @@ public class DesktopMain {
         ipRow.add(portField);
         ipRow.add(Box.createHorizontalGlue());
         root.add(ipRow);
+
+        JPanel passRow = row();
+        passField = field("", 220);
+        passRow.add(label("비밀번호(안심주행 때 값, 없으면 비움)"));
+        passRow.add(passField);
+        passRow.add(Box.createHorizontalGlue());
+        root.add(passRow);
+        root.add(sub("아이디는 root 로 자동 접속됩니다. 비밀번호는 한 번 넣으면 기억되어 다음부터 자동으로 들어갑니다."));
 
         root.add(section("설치 버전 (릴리스)"));
         root.add(sub("'릴리스 불러오기'를 누르면 GitHub 버전 목록이 나옵니다. 맨 위가 최신이며, 원하는 버전을 골라 설치할 수 있습니다."));
@@ -115,10 +131,16 @@ public class DesktopMain {
         logArea.setForeground(TEXT);
         logArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
         logArea.setMargin(new Insets(8, 8, 8, 8));
+        JLabel ver = new JLabel("버전 " + System.getProperty("app.version", "dev") + "  ·  I LOVE MINI");
+        ver.setForeground(SUB);
+        ver.setBorder(new EmptyBorder(8, 0, 0, 0));
+        ver.setAlignmentX(Component.LEFT_ALIGNMENT);
+
         JScrollPane sp = new JScrollPane(logArea);
         sp.setBorder(BorderFactory.createLineBorder(CARD));
         sp.setAlignmentX(Component.LEFT_ALIGNMENT);
         root.add(sp);
+        root.add(ver);
 
         f.setContentPane(root);
         f.pack();
@@ -130,6 +152,7 @@ public class DesktopMain {
         f.setLocationRelativeTo(null);
         f.setVisible(true);
 
+        loadPrefs();
         log("준비됨. 연결 방식(유선/무선)을 고르고 '연결 / 상태확인'을 누르세요. IP는 비워두면 자동으로 찾습니다(유선=고정 IP, 무선=스캔).");
         refresh();
     }
@@ -142,9 +165,10 @@ public class DesktopMain {
     private void onConnectStatus() {
         if (busy) return;
         String typed = ipField.getText().trim();
+        String pw = passField.getText();
         bg("연결", () -> {
             String ip = resolveIp(typed, port());
-            connect(ip, port());
+            connect(ip, port(), pw);
             InstallEngine eng = new InstallEngine(hu, null, this::log);
             eng.detectNode();
             log("· 연결 OK.");
@@ -155,10 +179,11 @@ public class DesktopMain {
         if (busy) return;
         if (!ck1.isSelected() || !ck2.isSelected()) { log("· 시작 전 확인 두 항목에 모두 체크하세요."); return; }
         String typed = ipField.getText().trim();
+        String pw = passField.getText();
         bg("설치", () -> {
             File carplay = ensurePayload(pickRelease());
             String ip = resolveIp(typed, port());
-            connect(ip, port());
+            connect(ip, port(), pw);
             boolean ok = new InstallEngine(hu, carplay, this::log).install();
             if (ok) log("· 설치 완료. HUD 메뉴 반영을 위해 '재부팅'을 눌러주세요(길안내는 다음 CarPlay 연결부터).");
         });
@@ -167,10 +192,11 @@ public class DesktopMain {
     private void onUninstall() {
         if (busy) return;
         String typed = ipField.getText().trim();
+        String pw = passField.getText();
         bg("되돌리기", () -> {
             File carplay = ensurePayload(pickRelease());
             String ip = resolveIp(typed, port());
-            connect(ip, port());
+            connect(ip, port(), pw);
             new InstallEngine(hu, carplay, this::log).uninstall();
         });
     }
@@ -237,9 +263,10 @@ public class DesktopMain {
     private void onReboot() {
         if (busy) return;
         String typed = ipField.getText().trim();
+        String pw = passField.getText();
         bg("재부팅", () -> {
             String ip = resolveIp(typed, port());
-            connect(ip, port());
+            connect(ip, port(), pw);
             new InstallEngine(hu, null, this::log).reboot();
         });
     }
@@ -276,11 +303,27 @@ public class DesktopMain {
         try (java.net.Socket s = DesktopNet.open(ip, port, 1200)) { return true; } catch (Exception e) { return false; }
     }
 
-    private void connect(String ip, int port) throws Exception {
+    private void connect(String ip, int port, String pass) throws Exception {
         closeSession();
         log("· 접속: " + ip + ":" + port + (mode() == DesktopNet.MODE_WIRED ? " (유선)" : " (무선)"));
-        hu = HuShell.connect(ip, port, "root", "", DesktopNet.jsch(15000), 20000);
+        hu = HuShell.connect(ip, port, "root", pass == null ? "" : pass, DesktopNet.jsch(15000), 20000);
         log("· SSH 연결됨.");
+        savePrefs(ip, mode(), pass);
+    }
+
+    private void savePrefs(String ip, int mode, String pass) {
+        java.util.prefs.Preferences p = java.util.prefs.Preferences.userRoot().node("minihud-installer");
+        p.put("ip", ip == null ? "" : ip);
+        p.put("pass", pass == null ? "" : pass);
+        p.putInt("mode", mode);
+    }
+
+    private void loadPrefs() {
+        java.util.prefs.Preferences p = java.util.prefs.Preferences.userRoot().node("minihud-installer");
+        ipField.setText(p.get("ip", ""));
+        passField.setText(p.get("pass", ""));
+        if (p.getInt("mode", DesktopNet.MODE_WIRED) == DesktopNet.MODE_WIRELESS) rbWireless.setSelected(true);
+        else rbWired.setSelected(true);
     }
 
     private void closeSession() { HuShell h = hu; hu = null; if (h != null) h.close(); }

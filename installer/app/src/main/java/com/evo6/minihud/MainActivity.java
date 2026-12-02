@@ -44,10 +44,10 @@ import java.util.List;
  */
 public class MainActivity extends Activity {
 
-    private static final int BG = 0xFF0E1B2E, CARD = 0xFF16273F, ACCENT = 0xFF2E7DFF,
+    private static final int BG = 0xFF0E1B2E, CARD = 0xFF16273F, CARD2 = 0xFF26374F, ACCENT = 0xFF2E7DFF,
             TEXT = 0xFFE8EEF6, SUB = 0xFF9FB2C8, WARN = 0xFFFFB34D, OK = 0xFF46D17B, BAD = 0xFFFF6B6B;
 
-    private EditText ipField, portField;
+    private EditText ipField, portField, passField;
     private RadioGroup modeGroup;
     private CheckBox ck1, ck2;
     private TextView logView;
@@ -74,25 +74,40 @@ public class MainActivity extends Activity {
     private void buildUi() {
         ScrollView root = new ScrollView(this);
         root.setBackgroundColor(BG);
+        root.setVerticalScrollBarEnabled(false);
         LinearLayout col = vbox();
-        int pad = dp(16);
-        col.setPadding(pad, pad, pad, pad);
+        int pad = dp(14);
+        col.setPadding(pad, pad, pad + dp(8), pad);   // 오른쪽은 스크롤바 자리 확보
 
-        col.addView(title("MINI CarPlay HUD 설치"));
+        LinearLayout head = new LinearLayout(this);
+        head.setOrientation(LinearLayout.HORIZONTAL);
+        head.setGravity(Gravity.BOTTOM);
+        head.addView(title("MINI CarPlay HUD 설치"));
+        TextView by = new TextView(this);
+        by.setText("  Made by 'I LOVE MINI' Musthav");
+        by.setTextColor(ACCENT);
+        by.setTextSize(11f);
+        by.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        by.setPadding(dp(4), 0, 0, dp(3));
+        head.addView(by);
+        col.addView(head);
         col.addView(sub("CarPlay 길안내를 계기판·HUD에 표시하는 플러그인을 설치합니다. MINI 전용 · iDrive5/6, 아날로그/디지털 계기판 공용."));
 
-        // 시작 전 확인
-        col.addView(sectionLabel("시작 전 확인"));
+        // --- 시작 전 확인 ---
+        LinearLayout c1 = card();
+        c1.addView(sectionLabel("시작 전 확인"));
         ck1 = check("이 작업은 헤드유닛 고장의 위험이 있고, 작업의 책임은 본인에게 있습니다.");
         ck2 = check("차량은 정차 상태에서 시동이 걸려 있어야 합니다.");
-        col.addView(ck1);
-        col.addView(ck2);
+        c1.addView(ck1);
+        c1.addView(ck2);
         View.OnClickListener refresh = v -> refreshButtons();
         ck1.setOnClickListener(refresh);
         ck2.setOnClickListener(refresh);
+        col.addView(c1);
 
-        // 연결
-        col.addView(sectionLabel("연결"));
+        // --- 연결 ---
+        LinearLayout c2 = card();
+        c2.addView(sectionLabel("연결"));
         modeGroup = new RadioGroup(this);
         modeGroup.setOrientation(LinearLayout.HORIZONTAL);
         RadioButton rbWired = radio("유선 (ENET/USB)");
@@ -102,7 +117,7 @@ public class MainActivity extends Activity {
         modeGroup.addView(rbWired);
         modeGroup.addView(rbWireless);
         rbWired.setChecked(true);
-        col.addView(modeGroup);
+        c2.addView(modeGroup);
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -111,36 +126,48 @@ public class MainActivity extends Activity {
         portField.setText("22");
         row.addView(ipField);
         row.addView(portField);
-        col.addView(row);
+        c2.addView(row);
+        passField = input("비밀번호 (안심주행 때 쓰던 값, 없으면 비움)", 1f);
+        passField.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        passField.setLayoutParams(plp);
+        c2.addView(passField);
+        c2.addView(sub("아이디는 root 로 자동 접속됩니다. 비밀번호는 한 번 넣으면 기억되어 다음부터 자동으로 들어갑니다. IP는 비워두면 자동으로 찾습니다."));
 
         btnConnect = button("연결 / 상태확인", ACCENT, v -> onConnectStatus());
-        col.addView(btnConnect);
+        c2.addView(btnConnect);
+        col.addView(c2);
 
-        // 설치할 릴리스 선택 (앱은 그대로, 설치파일만 골라서 받음)
-        col.addView(sectionLabel("설치 버전 (릴리스)"));
-        col.addView(sub("'릴리스 불러오기'를 누르면 GitHub에 올라온 버전 목록이 나옵니다. 맨 위가 최신이며, 원하는 버전을 골라 설치할 수 있습니다."));
+        // --- 설치 버전 ---
+        LinearLayout c3 = card();
+        c3.addView(sectionLabel("설치 버전 (릴리스)"));
+        c3.addView(sub("'릴리스 불러오기'를 누르면 GitHub에 올라온 버전 목록이 나옵니다. 맨 위가 최신이며, 원하는 버전을 골라 설치할 수 있습니다."));
         releaseSpinner = new Spinner(this);
         setReleaseNames(new String[]{"(릴리스 불러오기를 누르세요)"});
-        col.addView(releaseSpinner);
-        btnLoadReleases = button("릴리스 불러오기", CARD, v -> onLoadReleases());
-        col.addView(btnLoadReleases);
-        btnPrefetch = button("미리 받기 (캐시)", CARD, v -> onPrefetch());
-        col.addView(btnPrefetch);
-        col.addView(sub("인터넷 될 때 미리 받아두면, 차에서 인터넷 없이도(무선 OBD) 바로 설치됩니다."));
+        c3.addView(releaseSpinner);
+        btnLoadReleases = button("릴리스 불러오기", CARD2, v -> onLoadReleases());
+        c3.addView(btnLoadReleases);
+        btnPrefetch = button("미리 받기 (캐시)", CARD2, v -> onPrefetch());
+        c3.addView(btnPrefetch);
+        c3.addView(sub("인터넷 될 때 미리 받아두면, 차에서 인터넷 없이도(무선 OBD) 바로 설치됩니다."));
+        col.addView(c3);
 
-        // 동작
-        col.addView(sectionLabel("동작"));
+        // --- 동작 ---
+        LinearLayout c4 = card();
+        c4.addView(sectionLabel("동작"));
         btnInstall = button("HUD 플러그인 설치", OK, v -> onInstall());
         btnReboot = button("헤드유닛 재부팅", ACCENT, v -> onReboot());
         btnUninstall = button("되돌리기 (제거)", WARN, v -> onUninstall());
-        btnStatus = button("상태확인", CARD, v -> onConnectStatus());
-        col.addView(btnInstall);
-        col.addView(btnReboot);
-        col.addView(btnUninstall);
-        col.addView(btnStatus);
+        btnStatus = button("상태확인", CARD2, v -> onConnectStatus());
+        c4.addView(btnInstall);
+        c4.addView(btnReboot);
+        c4.addView(btnUninstall);
+        c4.addView(btnStatus);
+        col.addView(c4);
 
-        // 로그
-        col.addView(sectionLabel("진행 로그"));
+        // --- 진행 로그 ---
+        LinearLayout c5 = card();
+        c5.addView(sectionLabel("진행 로그"));
         logView = new TextView(this);
         logView.setTextColor(TEXT);
         logView.setTextSize(12.5f);
@@ -148,14 +175,24 @@ public class MainActivity extends Activity {
         logView.setPadding(dp(10), dp(10), dp(10), dp(10));
         logView.setMovementMethod(new ScrollingMovementMethod());
         logScroll = new ScrollView(this);
-        logScroll.setBackgroundColor(CARD);
+        logScroll.setBackgroundColor(BG);   // 카드 안에서 로그 영역을 더 어둡게 구분
         logScroll.addView(logView);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(260));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(240));
         lp.topMargin = dp(6);
-        col.addView(withScrollbar(logScroll), lp);
+        c5.addView(withScrollbar(logScroll), lp);
+        col.addView(c5);
+
+        TextView ver = new TextView(this);
+        ver.setText("버전 " + com.evo6.minihud.BuildConfig.VERSION_NAME + "  ·  I LOVE MINI");
+        ver.setTextColor(SUB);
+        ver.setTextSize(11f);
+        ver.setGravity(Gravity.CENTER);
+        ver.setPadding(0, dp(12), 0, dp(4));
+        col.addView(ver);
 
         root.addView(col);
-        setContentView(root);
+        setContentView(withScrollbar(root));   // 메인 화면에도 파란 스크롤바 고정
+        loadPrefs();
         log("준비됨. 연결 방식(유선/무선)을 고르고 '연결 / 상태확인'을 누르세요. IP는 비워두면 자동으로 찾습니다(유선=고정 IP, 무선=스캔).");
         refreshButtons();
     }
@@ -204,9 +241,10 @@ public class MainActivity extends Activity {
         final String typed = ipField.getText().toString().trim();
         final int port = parsePort();
         final int mode = selectedMode();
+        final String pw = passField.getText().toString();
         bg("연결", () -> {
             String ip = resolveIp(typed, mode, port);
-            connect(ip, port, mode);
+            connect(ip, port, mode, pw);
             log("· 상태 조회 중…");
             InstallEngine eng = new InstallEngine(hu, null, this::log);
             try {
@@ -289,10 +327,11 @@ public class MainActivity extends Activity {
         final String typed = ipField.getText().toString().trim();
         final int port = parsePort();
         final int mode = selectedMode();
+        final String pw = passField.getText().toString();
         bg("설치", () -> {
             File carplay = ensurePayload(pickRelease());
             String ip = resolveIp(typed, mode, port);
-            connect(ip, port, mode);
+            connect(ip, port, mode, pw);
             InstallEngine eng = new InstallEngine(hu, carplay, this::log);
             boolean ok = eng.install();
             if (ok) log("· 설치 완료. HUD 메뉴 반영을 위해 '헤드유닛 재부팅'을 눌러주세요(길안내는 다음 CarPlay 연결부터 바로 표시).");
@@ -305,10 +344,11 @@ public class MainActivity extends Activity {
         final String typed = ipField.getText().toString().trim();
         final int port = parsePort();
         final int mode = selectedMode();
+        final String pw = passField.getText().toString();
         bg("되돌리기", () -> {
             File carplay = ensurePayload(pickRelease());
             String ip = resolveIp(typed, mode, port);
-            connect(ip, port, mode);
+            connect(ip, port, mode, pw);
             new InstallEngine(hu, carplay, this::log).uninstall();
         });
     }
@@ -318,9 +358,10 @@ public class MainActivity extends Activity {
         final String typed = ipField.getText().toString().trim();
         final int port = parsePort();
         final int mode = selectedMode();
+        final String pw = passField.getText().toString();
         bg("재부팅", () -> {
             String ip = resolveIp(typed, mode, port);
-            connect(ip, port, mode);
+            connect(ip, port, mode, pw);
             new InstallEngine(hu, null, this::log).reboot();
         });
     }
@@ -358,14 +399,31 @@ public class MainActivity extends Activity {
         try (Socket s = NetTools.open(net, ip, port, 1200)) { return true; } catch (Exception e) { return false; }
     }
 
-    private void connect(String ip, int port, int mode) throws Exception {
+    private void connect(String ip, int port, int mode, String pass) throws Exception {
         closeSession();
         Network net = NetTools.find(this, mode);
         if (net == null && mode != NetTools.MODE_DEFAULT)
             log("· 선택한 네트워크를 찾지 못해 기본 경로로 시도합니다.");
         log("· 접속: " + ip + ":" + port + (mode == NetTools.MODE_ETHERNET ? " (유선)" : " (무선)"));
-        hu = HuShell.connect(ip, port, "root", "", NetTools.jsch(net, 15000), 20000);
+        hu = HuShell.connect(ip, port, "root", pass == null ? "" : pass, NetTools.jsch(net, 15000), 20000);
         log("· SSH 연결됨.");
+        savePrefs(ip, mode, pass);
+    }
+
+    private void savePrefs(String ip, int mode, String pass) {
+        getSharedPreferences("minihud", MODE_PRIVATE).edit()
+                .putString("ip", ip == null ? "" : ip)
+                .putString("pass", pass == null ? "" : pass)
+                .putInt("mode", mode).apply();
+    }
+
+    private void loadPrefs() {
+        android.content.SharedPreferences sp = getSharedPreferences("minihud", MODE_PRIVATE);
+        ipField.setText(sp.getString("ip", ""));
+        passField.setText(sp.getString("pass", ""));
+        int m = sp.getInt("mode", NetTools.MODE_ETHERNET);
+        RadioButton rb = (RadioButton) modeGroup.getChildAt(m == NetTools.MODE_WIFI ? 1 : 0);
+        if (rb != null) rb.setChecked(true);
     }
 
     private void closeSession() {
@@ -427,6 +485,21 @@ public class MainActivity extends Activity {
     private LinearLayout vbox() { LinearLayout l = new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); return l; }
     private int dp(int v) { return Math.round(getResources().getDisplayMetrics().density * v); }
 
+    /** 섹션 블록(둥근 카드). */
+    private LinearLayout card() {
+        LinearLayout l = vbox();
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(CARD);
+        g.setCornerRadius(dp(14));
+        l.setBackground(g);
+        int p = dp(12);
+        l.setPadding(p, dp(10), p, p);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(10);
+        l.setLayoutParams(lp);
+        return l;
+    }
+
     private TextView title(String s) {
         TextView t = new TextView(this);
         t.setText(s); t.setTextColor(TEXT); t.setTextSize(20f);
@@ -443,7 +516,7 @@ public class MainActivity extends Activity {
         TextView t = new TextView(this);
         t.setText(s); t.setTextColor(ACCENT); t.setTextSize(13.5f);
         t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        t.setPadding(0, dp(14), 0, dp(4));
+        t.setPadding(0, 0, 0, dp(6));
         return t;
     }
     private CheckBox check(String s) {

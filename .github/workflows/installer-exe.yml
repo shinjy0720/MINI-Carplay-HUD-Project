@@ -60,6 +60,7 @@ jobs:
             --main-jar app.jar \
             --main-class com.evo6.minihud.desktop.DesktopMain \
             --java-options "-Dfile.encoding=UTF-8" \
+            --java-options "-Dapp.version=$APPVER" \
             --dest build/out
 
       - name: Zip
