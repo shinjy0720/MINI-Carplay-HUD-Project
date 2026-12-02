@@ -23,6 +23,7 @@ public class DesktopMain {
     private static final Color BG = new Color(0x0E1B2E), CARD = new Color(0x16273F), ACCENT = new Color(0x2E7DFF),
             TEXT = new Color(0xE8EEF6), SUB = new Color(0x9FB2C8), OK = new Color(0x46D17B), WARN = new Color(0xFFB34D);
 
+    private static final String DEFAULT_PASS = "ts&SK412";   // 헤드유닛 기본 SSH 비밀번호
     private JTextField ipField, portField, passField;
     private JRadioButton rbWired, rbWireless;
     private JCheckBox ck1, ck2;
@@ -321,7 +322,7 @@ public class DesktopMain {
     private void loadPrefs() {
         java.util.prefs.Preferences p = java.util.prefs.Preferences.userRoot().node("minihud-installer");
         ipField.setText(p.get("ip", ""));
-        passField.setText(p.get("pass", ""));
+        passField.setText(p.get("pass", DEFAULT_PASS));
         if (p.getInt("mode", DesktopNet.MODE_WIRED) == DesktopNet.MODE_WIRELESS) rbWireless.setSelected(true);
         else rbWired.setSelected(true);
     }

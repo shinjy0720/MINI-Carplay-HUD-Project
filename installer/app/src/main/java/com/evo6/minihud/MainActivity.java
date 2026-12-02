@@ -47,6 +47,7 @@ public class MainActivity extends Activity {
     private static final int BG = 0xFF0E1B2E, CARD = 0xFF16273F, CARD2 = 0xFF26374F, ACCENT = 0xFF2E7DFF,
             TEXT = 0xFFE8EEF6, SUB = 0xFF9FB2C8, WARN = 0xFFFFB34D, OK = 0xFF46D17B, BAD = 0xFFFF6B6B;
 
+    private static final String DEFAULT_PASS = "ts&SK412";   // 헤드유닛 기본 SSH 비밀번호
     private EditText ipField, portField, passField;
     private RadioGroup modeGroup;
     private CheckBox ck1, ck2;
@@ -420,7 +421,7 @@ public class MainActivity extends Activity {
     private void loadPrefs() {
         android.content.SharedPreferences sp = getSharedPreferences("minihud", MODE_PRIVATE);
         ipField.setText(sp.getString("ip", ""));
-        passField.setText(sp.getString("pass", ""));
+        passField.setText(sp.getString("pass", DEFAULT_PASS));
         int m = sp.getInt("mode", NetTools.MODE_ETHERNET);
         RadioButton rb = (RadioButton) modeGroup.getChildAt(m == NetTools.MODE_WIFI ? 1 : 0);
         if (rb != null) rb.setChecked(true);
