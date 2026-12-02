@@ -19,6 +19,10 @@ on:
         description: "차량선택 MINI 3종 메뉴 적용(true/false)"
         required: true
         default: "true"
+      korean:
+        description: "메뉴 한국어 추가(ko-KR)(true/false)"
+        required: true
+        default: "true"
 
 permissions:
   contents: write
@@ -59,6 +63,13 @@ jobs:
         run: |
           if [ "${{ github.event.inputs.mini_menu }}" = "true" ]; then
             python3 patch/mini_menu.py "$ROOT/plugin"
+          fi
+
+      - name: Apply Korean texts (optional)
+        shell: bash
+        run: |
+          if [ "${{ github.event.inputs.korean }}" = "true" ]; then
+            python3 patch/ko_texts.py "$ROOT/plugin"
           fi
 
       - name: Assemble payload
