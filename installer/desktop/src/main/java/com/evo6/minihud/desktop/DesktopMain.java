@@ -29,7 +29,7 @@ public class DesktopMain {
     private JRadioButton rbWired, rbWireless;
     private JCheckBox ck1, ck2;
     private JTextArea logArea;
-    private JButton btnConnect, btnInstall, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch;
+    private JButton btnConnect, btnInstall, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch, btnLogOn, btnLogGet;
     private JComboBox<String> releaseCombo;
     private volatile List<Ota.Release> releases = new ArrayList<>();
     private volatile HuShell hu;
@@ -127,6 +127,15 @@ public class DesktopMain {
         actions.add(btnUninstall); actions.add(btnStatus);
         actions.add(Box.createHorizontalGlue());
         root.add(actions);
+
+        root.add(section("진단 로그 (풀레이아웃 분석용)"));
+        root.add(sub("순서: 로그 켜기 → 순정 내비 안내 시작 → 로그 가져오기(시동 끄기 전). 저장된 로그 파일을 채팅에 올려주세요."));
+        JPanel logRow = row();
+        btnLogOn = button("디버그 로그 켜기", CARD, e -> onLogOn());
+        btnLogGet = button("로그 가져오기", CARD, e -> onLogGet());
+        logRow.add(btnLogOn); logRow.add(btnLogGet);
+        logRow.add(Box.createHorizontalGlue());
+        root.add(logRow);
 
         root.add(section("진행 로그"));
         logArea = new JTextArea(16, 70);
@@ -275,6 +284,34 @@ public class DesktopMain {
         });
     }
 
+    private void onLogOn() {
+        if (busy) return;
+        String typed = ipField.getText().trim();
+        String pw = new String(passField.getPassword());
+        bg("로그켜기", () -> {
+            String ip = resolveIp(typed, port());
+            connect(ip, port(), pw);
+            new InstallEngine(hu, null, this::log).enableDebugLog();
+        });
+    }
+
+    private void onLogGet() {
+        if (busy) return;
+        String typed = ipField.getText().trim();
+        String pw = new String(passField.getPassword());
+        bg("로그가져오기", () -> {
+            String ip = resolveIp(typed, port());
+            connect(ip, port(), pw);
+            byte[] data = new InstallEngine(hu, null, this::log).fetchLog();
+            File dir = new File(System.getProperty("user.home"), "Downloads");
+            if (!dir.isDirectory()) dir = new File(System.getProperty("user.home"));
+            File f = new File(dir, "carplaymenu-" + System.currentTimeMillis() + ".log");
+            try (java.io.OutputStream os = new java.io.FileOutputStream(f)) { os.write(data); }
+            log("· 로그 저장됨: " + f.getAbsolutePath());
+            log("· 이 파일을 채팅에 올려주세요.");
+        });
+    }
+
     /** 입력칸이 비어 있으면 자동 탐색해 IP를 찾아 칸에 채우고 돌려준다. */
     private String resolveIp(String typed, int port) throws Exception {
         if (!typed.isEmpty()) return typed;
@@ -347,7 +384,7 @@ public class DesktopMain {
         SwingUtilities.invokeLater(() -> {
             boolean ready = ck1.isSelected() && ck2.isSelected() && !busy;
             btnInstall.setEnabled(ready);
-            for (JButton b : new JButton[]{btnConnect, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch}) b.setEnabled(!busy);
+            for (JButton b : new JButton[]{btnConnect, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch, btnLogOn, btnLogGet}) b.setEnabled(!busy);
         });
     }
 

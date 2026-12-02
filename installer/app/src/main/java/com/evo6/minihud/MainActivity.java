@@ -53,7 +53,7 @@ public class MainActivity extends Activity {
     private CheckBox ck1, ck2;
     private TextView logView;
     private ScrollView logScroll;
-    private Button btnInstall, btnUninstall, btnReboot, btnStatus, btnConnect, btnLoadReleases, btnPrefetch;
+    private Button btnInstall, btnUninstall, btnReboot, btnStatus, btnConnect, btnLoadReleases, btnPrefetch, btnLogOn, btnLogGet;
     private Spinner releaseSpinner;
     private volatile List<Ota.Release> releases = new ArrayList<>();
 
@@ -166,6 +166,16 @@ public class MainActivity extends Activity {
         c4.addView(btnUninstall);
         c4.addView(btnStatus);
         col.addView(c4);
+
+        // --- 진단 로그 (풀레이아웃 분석용) ---
+        LinearLayout c6 = card();
+        c6.addView(sectionLabel("진단 로그 (풀레이아웃 분석용)"));
+        c6.addView(sub("순정 내비 HUD 구성 로그를 떠서 분석에 씁니다. 순서: 로그 켜기 → 순정 내비 안내 시작 → 로그 가져오기(시동 끄기 전). 받은 로그 파일을 채팅에 올려주세요."));
+        btnLogOn = button("디버그 로그 켜기", CARD2, v -> onLogOn());
+        btnLogGet = button("로그 가져오기", CARD2, v -> onLogGet());
+        c6.addView(btnLogOn);
+        c6.addView(btnLogGet);
+        col.addView(c6);
 
         // --- 진행 로그 ---
         LinearLayout c5 = card();
@@ -355,6 +365,63 @@ public class MainActivity extends Activity {
         });
     }
 
+    private void onLogOn() {
+        if (busy) return;
+        final String typed = ipField.getText().toString().trim();
+        final int port = parsePort();
+        final int mode = selectedMode();
+        final String pw = passField.getText().toString();
+        bg("로그켜기", () -> {
+            String ip = resolveIp(typed, mode, port);
+            connect(ip, port, mode, pw);
+            new InstallEngine(hu, null, this::log).enableDebugLog();
+        });
+    }
+
+    private void onLogGet() {
+        if (busy) return;
+        final String typed = ipField.getText().toString().trim();
+        final int port = parsePort();
+        final int mode = selectedMode();
+        final String pw = passField.getText().toString();
+        bg("로그가져오기", () -> {
+            String ip = resolveIp(typed, mode, port);
+            connect(ip, port, mode, pw);
+            byte[] data = new InstallEngine(hu, null, this::log).fetchLog();
+            String where = saveLog(data);
+            log("· 로그 저장됨: " + where);
+            log("· 이 파일을 채팅에 올려주세요.");
+        });
+    }
+
+    /** 로그를 다운로드 폴더에 저장(가능하면), 아니면 앱 폴더에. 사용자용 위치 문자열 반환. */
+    private String saveLog(byte[] data) throws Exception {
+        String name = "carplaymenu-" + System.currentTimeMillis() + ".log";
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            android.content.ContentValues cv = new android.content.ContentValues();
+            cv.put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name);
+            cv.put(android.provider.MediaStore.Downloads.MIME_TYPE, "text/plain");
+            cv.put(android.provider.MediaStore.Downloads.IS_PENDING, 1);
+            android.net.Uri col = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+            android.net.Uri uri = getContentResolver().insert(col, cv);
+            if (uri != null) {
+                try (java.io.OutputStream os = getContentResolver().openOutputStream(uri)) {
+                    if (os != null) os.write(data);
+                }
+                cv.clear();
+                cv.put(android.provider.MediaStore.Downloads.IS_PENDING, 0);
+                getContentResolver().update(uri, cv, null, null);
+                return "다운로드/" + name;
+            }
+        }
+        File dir = new File(getExternalFilesDir(null), "logs");
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        File f = new File(dir, name);
+        try (java.io.OutputStream os = new java.io.FileOutputStream(f)) { os.write(data); }
+        return f.getAbsolutePath();
+    }
+
     private void onReboot() {
         if (busy) return;
         final String typed = ipField.getText().toString().trim();
@@ -462,7 +529,7 @@ public class MainActivity extends Activity {
             boolean ready = ck1.isChecked() && ck2.isChecked() && !busy;
             btnInstall.setEnabled(ready);
             btnInstall.setAlpha(ready ? 1f : 0.5f);
-            for (Button b : new Button[]{btnConnect, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch}) {
+            for (Button b : new Button[]{btnConnect, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch, btnLogOn, btnLogGet}) {
                 b.setEnabled(!busy);
                 b.setAlpha(busy ? 0.5f : 1f);
             }
