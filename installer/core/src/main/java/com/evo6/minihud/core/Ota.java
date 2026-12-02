@@ -77,29 +77,45 @@ public final class Ota {
         throw new IOException("리다이렉트가 너무 많습니다");
     }
 
+    // ---------------------------------------------------------------- 소스(저장소)
+
+    /** 릴리스 소스: 우리 커스텀 저장소 / 업스트림(bugfinderx) 원본. */
+    public enum Source {
+        OURS(OWNER, REPO, null),
+        UPSTREAM("bugfinderx", "Carplay-advanced-installer", "UpdateFileOnly");  // "Update File Only" 라인만
+        public final String owner, repo, tagPrefix;
+        Source(String o, String r, String tp) { owner = o; repo = r; tagPrefix = tp; }
+    }
+
     // ---------------------------------------------------------------- 릴리스 조회
 
-    /** 최신 릴리스에서 payload zip과 SHA256SUMS 자산 URL을 찾는다. */
-    public static Release fetchLatest(Log log) throws IOException {
-        String api = "https://api.github.com/repos/" + OWNER + "/" + REPO + "/releases/latest";
+    /** 최신 릴리스(우리 저장소). */
+    public static Release fetchLatest(Log log) throws IOException { return fetchLatest(Source.OURS, log); }
+
+    public static Release fetchLatest(Source src, Log log) throws IOException {
+        if (src.tagPrefix != null) {
+            // 업스트림은 태그 prefix 로 걸러야 하므로 목록에서 최신을 고른다.
+            List<Release> rs = listReleases(src, log);
+            if (rs.isEmpty()) throw new IOException("설치 가능한 릴리스를 찾지 못했습니다.");
+            return rs.get(0);
+        }
+        String api = "https://api.github.com/repos/" + src.owner + "/" + src.repo + "/releases/latest";
         if (log != null) log.line("최신 릴리스 확인: " + api);
         String json = new String(get(api, log), "UTF-8");
         Release r = parseRelease(json);
-        if (r == null) throw new IOException("릴리스에 payload(.zip) 자산이 없습니다. 릴리스가 빌드 완료됐는지 확인하세요.");
-        if (log != null) {
-            log.line("태그: " + (r.tag == null ? "(없음)" : r.tag));
-            log.line("payload: " + r.payloadUrl);
-            log.line("checksums: " + (r.sumsUrl == null ? "(없음)" : r.sumsUrl));
-        }
+        if (r == null) throw new IOException("릴리스에 payload(.zip) 자산이 없습니다.");
+        if (log != null) log.line("태그: " + (r.tag == null ? "(없음)" : r.tag));
         return r;
     }
 
+    public static List<Release> listReleases(Log log) throws IOException { return listReleases(Source.OURS, log); }
+
     /**
-     * 사용 가능한 모든 릴리스를 최신순으로 돌려준다(앱에서 사용자가 선택). payload(.zip)
-     * 자산이 있는 릴리스만 포함. GitHub 기본 정렬(최신 발행 먼저)을 유지한다.
+     * 소스의 릴리스를 최신순으로 돌려준다. payload(.zip) 자산이 있는 릴리스만,
+     * tagPrefix 가 있으면 그 접두사 태그만.
      */
-    public static List<Release> listReleases(Log log) throws IOException {
-        String api = "https://api.github.com/repos/" + OWNER + "/" + REPO + "/releases?per_page=50";
+    public static List<Release> listReleases(Source src, Log log) throws IOException {
+        String api = "https://api.github.com/repos/" + src.owner + "/" + src.repo + "/releases?per_page=50";
         if (log != null) log.line("릴리스 목록 확인: " + api);
         String json = new String(get(api, log), "UTF-8");
         List<Release> out = new ArrayList<>();
@@ -112,7 +128,12 @@ public final class Ota {
         for (int k = 0; k < starts.size(); k++) {
             int from = starts.get(k);
             int to = (k + 1 < starts.size()) ? starts.get(k + 1) : json.length();
-            Release r = parseRelease(json.substring(from, to));
+            String seg = json.substring(from, to);
+            if (src.tagPrefix != null) {
+                String tag = firstString(seg, "tag_name");
+                if (tag == null || !tag.startsWith(src.tagPrefix)) continue;
+            }
+            Release r = parseRelease(seg);
             if (r != null) out.add(r);
         }
         if (log != null) log.line("릴리스 " + out.size() + "개 발견.");
@@ -178,6 +199,52 @@ public final class Ota {
         }
         if (log != null) log.line("압축 해제 완료: " + n + "개 파일 → " + destDir);
         return n;
+    }
+
+    /**
+     * 압축 푼 폴더에서 설치에 쓸 carplay 폴더를 만든다(두 레이아웃 지원).
+     *  - 우리 포맷: carplay/ 안에 carplay-advanced.sh + 플러그인 파일 평면
+     *  - 업스트림(bugfinderx): <root>/carplay-advanced.sh + <root>/plugin/*
+     * carplay-advanced.sh 와 librghook.so 를 찾아 한 폴더(_carplay)로 모아 돌려준다.
+     */
+    public static java.io.File normalizePayload(java.io.File base, Log log) throws IOException {
+        java.io.File script = findFile(base, "carplay-advanced.sh");
+        java.io.File anySo = findFile(base, "librghook.so");
+        if (script == null) throw new IOException("payload 에 carplay-advanced.sh 가 없습니다.");
+        if (anySo == null) throw new IOException("payload 에 플러그인 파일(librghook.so)이 없습니다.");
+        java.io.File soDir = anySo.getParentFile();
+        // 이미 한 폴더에 다 있으면(우리 carplay/ 포맷) 그대로 사용
+        if (script.getParentFile().equals(soDir)) { if (log != null) log.line("payload 정규화: 그대로 사용"); return soDir; }
+        // 아니면 _carplay 로 모은다
+        java.io.File norm = new java.io.File(base, "_carplay");
+        if (!norm.isDirectory() && !norm.mkdirs()) throw new IOException("임시 폴더 생성 실패");
+        copyInto(script, norm);
+        java.io.File[] soFiles = soDir.listFiles();
+        if (soFiles != null) for (java.io.File f : soFiles) if (f.isFile()) copyInto(f, norm);
+        // 라이선스도 있으면 가져온다
+        for (String n : new String[]{"LICENSE", "NOTICE"}) {
+            java.io.File L = findFile(base, n);
+            if (L != null) copyInto(L, norm);
+        }
+        if (log != null) log.line("payload 정규화: " + (soFiles == null ? 0 : soFiles.length) + "개 파일 + 스크립트 → 설치 폴더");
+        return norm;
+    }
+
+    private static java.io.File findFile(java.io.File dir, String name) {
+        java.io.File[] ch = dir.listFiles();
+        if (ch == null) return null;
+        for (java.io.File f : ch) if (f.isFile() && f.getName().equals(name)) return f;
+        for (java.io.File f : ch) if (f.isDirectory()) { java.io.File r = findFile(f, name); if (r != null) return r; }
+        return null;
+    }
+
+    private static void copyInto(java.io.File src, java.io.File destDir) throws IOException {
+        java.io.File dst = new java.io.File(destDir, src.getName());
+        try (java.io.InputStream in = new java.io.FileInputStream(src);
+             java.io.OutputStream os = new java.io.FileOutputStream(dst)) {
+            byte[] buf = new byte[65536]; int n;
+            while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+        }
     }
 
     // ---------------------------------------------------------------- 유틸

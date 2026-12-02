@@ -31,6 +31,7 @@ public class DesktopMain {
     private JTextArea logArea;
     private JButton btnConnect, btnInstall, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch, btnLogOn, btnLogGet;
     private JComboBox<String> releaseCombo;
+    private JRadioButton rbSrcOurs, rbSrcUp;
     private volatile List<Ota.Release> releases = new ArrayList<>();
     private volatile HuShell hu;
     private volatile boolean busy;
@@ -100,7 +101,16 @@ public class DesktopMain {
         root.add(sub("아이디는 root 로 자동 접속됩니다. 비밀번호는 한 번 넣으면 기억되어 다음부터 자동으로 들어갑니다."));
 
         root.add(section("설치 버전 (릴리스)"));
-        root.add(sub("'릴리스 불러오기'를 누르면 GitHub 버전 목록이 나옵니다. 맨 위가 최신이며, 원하는 버전을 골라 설치할 수 있습니다."));
+        root.add(sub("소스를 고르고 '릴리스 불러오기'를 누르면 버전 목록이 나옵니다. 맨 위가 최신."));
+        JPanel srcRow = row();
+        rbSrcOurs = radio("우리 커스텀");
+        rbSrcUp = radio("bugfinderx 원본");
+        ButtonGroup sg = new ButtonGroup();
+        sg.add(rbSrcOurs); sg.add(rbSrcUp);
+        rbSrcOurs.setSelected(true);
+        srcRow.add(rbSrcOurs); srcRow.add(rbSrcUp);
+        srcRow.add(Box.createHorizontalGlue());
+        root.add(srcRow);
         JPanel relRow = row();
         releaseCombo = new JComboBox<>(new String[]{"(릴리스 불러오기를 누르세요)"});
         releaseCombo.setMaximumSize(new Dimension(360, 30));
@@ -214,10 +224,15 @@ public class DesktopMain {
         });
     }
 
+    private Ota.Source selectedSource() {
+        return rbSrcUp != null && rbSrcUp.isSelected() ? Ota.Source.UPSTREAM : Ota.Source.OURS;
+    }
+
     private void onLoadReleases() {
         if (busy) return;
+        final Ota.Source src = selectedSource();
         bg("릴리스", () -> {
-            List<Ota.Release> rs = Ota.listReleases(this::log);
+            List<Ota.Release> rs = Ota.listReleases(src, this::log);
             this.releases = rs;
             SwingUtilities.invokeLater(() -> {
                 releaseCombo.removeAllItems();
@@ -238,17 +253,20 @@ public class DesktopMain {
 
     /** 선택 버전의 payload(carplay 폴더). 캐시에 있으면 그대로, 없으면 받아서 캐시에 저장. */
     private File ensurePayload(Ota.Release r) throws Exception {
-        File base = new File(new File(System.getProperty("user.home"), ".minihud/cache"), safeTag(r.tag));
-        File carplay = new File(base, "carplay");
-        File marker = new File(carplay, "carplay-advanced.sh");
-        if (marker.isFile()) { log("· 캐시 사용: " + r.tag + " (다운로드 생략)"); return carplay; }
-        log("· 다운로드: " + r.tag);
-        byte[] zip = Ota.download(r, this::log);
-        deleteRec(base);
-        base.mkdirs();
-        Ota.unzipTo(zip, base, this::log);
-        if (!marker.isFile()) throw new Exception("payload 안에 carplay 폴더가 없습니다.");
-        return carplay;
+        File base = new File(new File(System.getProperty("user.home"), ".minihud/cache"),
+                selectedSource().name() + "_" + safeTag(r.tag));
+        File done = new File(base, ".done");
+        if (!done.isFile()) {
+            log("· 다운로드: " + r.tag);
+            byte[] zip = Ota.download(r, this::log);
+            deleteRec(base);
+            base.mkdirs();
+            Ota.unzipTo(zip, base, this::log);
+            done.createNewFile();
+        } else {
+            log("· 캐시 사용: " + r.tag + " (다운로드 생략)");
+        }
+        return Ota.normalizePayload(base, this::log);
     }
 
     private static String safeTag(String t) { return t == null ? "latest" : t.replaceAll("[^A-Za-z0-9._-]", "_"); }
@@ -270,7 +288,7 @@ public class DesktopMain {
             return r;
         }
         log("· 선택된 릴리스가 없어 최신 릴리스를 받습니다.");
-        return Ota.fetchLatest(this::log);
+        return Ota.fetchLatest(selectedSource(), this::log);
     }
 
     private void onReboot() {
