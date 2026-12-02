@@ -237,7 +237,7 @@ public class DesktopMain {
             SwingUtilities.invokeLater(() -> {
                 releaseCombo.removeAllItems();
                 if (rs.isEmpty()) releaseCombo.addItem("(릴리스 없음)");
-                else for (int i = 0; i < rs.size(); i++) releaseCombo.addItem(rs.get(i).tag + (i == 0 ? "  (최신)" : ""));
+                else for (int i = 0; i < rs.size(); i++) releaseCombo.addItem(rs.get(i).label() + (i == 0 ? "  (최신)" : ""));
             });
         });
     }

@@ -295,7 +295,7 @@ public class MainActivity extends Activity {
             this.releases = rs;
             final String[] names = new String[Math.max(1, rs.size())];
             if (rs.isEmpty()) names[0] = "(릴리스 없음)";
-            else for (int i = 0; i < rs.size(); i++) names[i] = rs.get(i).tag + (i == 0 ? "  (최신)" : "");
+            else for (int i = 0; i < rs.size(); i++) names[i] = rs.get(i).label() + (i == 0 ? "  (최신)" : "");
             runOnUiThread(() -> setReleaseNames(names));
         });
     }

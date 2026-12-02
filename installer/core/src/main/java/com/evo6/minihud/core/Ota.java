@@ -22,10 +22,14 @@ public final class Ota {
     public static final String OWNER = "shinjy0720";
     public static final String REPO = "MINI-Carplay-HUD-Project";
 
-    /** 릴리스 요약: 태그 + payload zip URL + SHA256SUMS URL. */
+    /** 릴리스 요약: 태그 + 이름 + payload zip URL + SHA256SUMS URL. */
     public static final class Release {
-        public final String tag, payloadUrl, sumsUrl;
-        Release(String tag, String payloadUrl, String sumsUrl) { this.tag = tag; this.payloadUrl = payloadUrl; this.sumsUrl = sumsUrl; }
+        public final String tag, name, payloadUrl, sumsUrl;
+        Release(String tag, String name, String payloadUrl, String sumsUrl) {
+            this.tag = tag; this.name = name; this.payloadUrl = payloadUrl; this.sumsUrl = sumsUrl;
+        }
+        /** 화면 표시용: 릴리스 이름이 있으면 그대로, 없으면 태그. */
+        public String label() { return name != null && !name.isEmpty() ? name : (tag != null ? tag : "(이름 없음)"); }
     }
 
     public interface Log { void line(String s); }
@@ -143,13 +147,14 @@ public final class Ota {
     /** JSON 조각(릴리스 1개 범위)에서 Release를 만든다. payload(.zip)가 없으면 null. */
     private static Release parseRelease(String json) {
         String tag = firstString(json, "tag_name");
+        String name = firstString(json, "name");  // 릴리스 이름(태그 뒤 첫 "name"); 자산 name 보다 앞
         String payload = null, sums = null;
         for (String url : allStrings(json, "browser_download_url")) {
             String lower = url.toLowerCase();
             if (lower.endsWith("sha256sums.txt")) sums = url;
             else if (lower.endsWith(".zip")) payload = url;
         }
-        return payload == null ? null : new Release(tag, payload, sums);
+        return payload == null ? null : new Release(tag, name, payload, sums);
     }
 
     // ---------------------------------------------------------------- 다운로드 + 검증
