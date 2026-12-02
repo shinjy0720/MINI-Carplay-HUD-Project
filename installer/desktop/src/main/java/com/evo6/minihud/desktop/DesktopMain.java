@@ -21,7 +21,11 @@ import java.util.List;
 public class DesktopMain {
 
     private static final Color BG = new Color(0x0E1B2E), CARD = new Color(0x16273F), ACCENT = new Color(0x2E7DFF),
-            TEXT = new Color(0xE8EEF6), SUB = new Color(0x9FB2C8), OK = new Color(0x46D17B), WARN = new Color(0xFFB34D);
+            TEXT = new Color(0xE8EEF6), SUB = new Color(0x9FB2C8), OK = new Color(0x46D17B), WARN = new Color(0xFFB34D),
+            BAD = new Color(0xFF6B6B);
+
+    private javax.swing.JComponent connDot;
+    private volatile boolean connected;
 
     private static final String DEFAULT_PASS = "ts&SK412";   // 헤드유닛 기본 SSH 비밀번호
     private JTextField ipField, portField;
@@ -58,7 +62,21 @@ public class DesktopMain {
         head.add(t);
         head.add(by);
         head.add(Box.createHorizontalGlue());
+        connDot = new JComponent() {
+            @Override protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                int d = Math.min(getWidth(), getHeight()) - 2;
+                g2.setColor(connected ? OK : BAD);
+                g2.fillOval((getWidth() - d) / 2, (getHeight() - d) / 2, d, d);
+                g2.dispose();
+            }
+        };
+        connDot.setPreferredSize(new Dimension(16, 16));
+        connDot.setMaximumSize(new Dimension(16, 16));
+        head.add(connDot);
         root.add(head);
+        new javax.swing.Timer(2500, e -> { HuShell x = hu; connected = x != null && x.alive(); connDot.repaint(); }).start();
         root.add(sub("CarPlay 길안내를 계기판·HUD에 표시하는 플러그인을 설치합니다. MINI 전용 · iDrive5/6, 아날로그/디지털 계기판 공용."));
 
         root.add(section("시작 전 확인"));
@@ -367,6 +385,7 @@ public class DesktopMain {
         log("· 접속: " + ip + ":" + port + (mode() == DesktopNet.MODE_WIRED ? " (유선)" : " (무선)"));
         hu = HuShell.connect(ip, port, "root", pass == null ? "" : pass, DesktopNet.jsch(15000), 20000);
         log("· SSH 연결됨.");
+        connected = true; if (connDot != null) connDot.repaint();
         savePrefs(ip, mode(), pass);
     }
 
@@ -385,7 +404,7 @@ public class DesktopMain {
         else rbWired.setSelected(true);
     }
 
-    private void closeSession() { HuShell h = hu; hu = null; if (h != null) h.close(); }
+    private void closeSession() { HuShell h = hu; hu = null; if (h != null) h.close(); connected = false; if (connDot != null) connDot.repaint(); }
 
     private interface Task { void run() throws Exception; }
 

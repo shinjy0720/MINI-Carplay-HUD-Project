@@ -56,6 +56,7 @@ public class MainActivity extends Activity {
     private Button btnInstall, btnUninstall, btnReboot, btnStatus, btnConnect, btnLoadReleases, btnPrefetch, btnLogOn, btnLogGet;
     private Spinner releaseSpinner;
     private RadioGroup sourceGroup;
+    private View connDot;
     private volatile List<Ota.Release> releases = new ArrayList<>();
 
     private volatile HuShell hu;        // 열린 세션
@@ -92,6 +93,18 @@ public class MainActivity extends Activity {
         by.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         by.setPadding(dp(4), 0, 0, dp(3));
         head.addView(by);
+        View filler = new View(this);
+        head.addView(filler, new LinearLayout.LayoutParams(0, dp(1), 1f));
+        // 연결 상태 표시 원 (빨강=끊김, 초록=연결)
+        connDot = new View(this);
+        android.graphics.drawable.GradientDrawable dot = new android.graphics.drawable.GradientDrawable();
+        dot.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        dot.setColor(BAD);
+        connDot.setBackground(dot);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(14), dp(14));
+        dlp.gravity = Gravity.CENTER_VERTICAL;
+        connDot.setLayoutParams(dlp);
+        head.addView(connDot);
         col.addView(head);
         col.addView(sub("CarPlay 길안내를 계기판·HUD에 표시하는 플러그인을 설치합니다. MINI 전용 · iDrive5/6, 아날로그/디지털 계기판 공용."));
 
@@ -216,6 +229,7 @@ public class MainActivity extends Activity {
 
         root.addView(col);
         setContentView(withScrollbar(root));   // 메인 화면에도 파란 스크롤바 고정
+        startConnPoll();
         loadPrefs();
         log("준비됨. 연결 방식(유선/무선)을 고르고 '연결 / 상태확인'을 누르세요. IP는 비워두면 자동으로 찾습니다(유선=고정 IP, 무선=스캔).");
         refreshButtons();
@@ -490,6 +504,26 @@ public class MainActivity extends Activity {
         try (Socket s = NetTools.open(net, ip, port, 1200)) { return true; } catch (Exception e) { return false; }
     }
 
+    /** 연결 상태 원 색상(초록=연결, 빨강=끊김). */
+    private void setConn(boolean on) {
+        runOnUiThread(() -> {
+            if (connDot != null && connDot.getBackground() instanceof android.graphics.drawable.GradientDrawable)
+                ((android.graphics.drawable.GradientDrawable) connDot.getBackground()).setColor(on ? OK : BAD);
+        });
+    }
+
+    /** 2.5초마다 세션이 살아있는지 확인해 원 색을 갱신. */
+    private void startConnPoll() {
+        final android.os.Handler h = new android.os.Handler(getMainLooper());
+        h.postDelayed(new Runnable() {
+            @Override public void run() {
+                HuShell x = hu;
+                setConn(x != null && x.alive());
+                h.postDelayed(this, 2500);
+            }
+        }, 1000);
+    }
+
     private void connect(String ip, int port, int mode, String pass) throws Exception {
         closeSession();
         Network net = NetTools.find(this, mode);
@@ -498,6 +532,7 @@ public class MainActivity extends Activity {
         log("· 접속: " + ip + ":" + port + (mode == NetTools.MODE_ETHERNET ? " (유선)" : " (무선)"));
         hu = HuShell.connect(ip, port, "root", pass == null ? "" : pass, NetTools.jsch(net, 15000), 20000);
         log("· SSH 연결됨.");
+        setConn(true);
         savePrefs(ip, mode, pass);
     }
 
@@ -521,6 +556,7 @@ public class MainActivity extends Activity {
         HuShell h = hu;
         hu = null;
         if (h != null) h.close();
+        setConn(false);
     }
 
     private interface Task { void run() throws Exception; }
