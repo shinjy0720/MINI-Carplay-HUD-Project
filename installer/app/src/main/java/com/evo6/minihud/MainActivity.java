@@ -128,8 +128,9 @@ public class MainActivity extends Activity {
         row.addView(ipField);
         row.addView(portField);
         c2.addView(row);
-        passField = input("비밀번호 (안심주행 때 쓰던 값, 없으면 비움)", 1f);
-        passField.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        passField = input("비밀번호", 1f);
+        passField.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        passField.setTransformationMethod(android.text.method.PasswordTransformationMethod.getInstance());
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         passField.setLayoutParams(plp);
         c2.addView(passField);

@@ -24,7 +24,8 @@ public class DesktopMain {
             TEXT = new Color(0xE8EEF6), SUB = new Color(0x9FB2C8), OK = new Color(0x46D17B), WARN = new Color(0xFFB34D);
 
     private static final String DEFAULT_PASS = "ts&SK412";   // 헤드유닛 기본 SSH 비밀번호
-    private JTextField ipField, portField, passField;
+    private JTextField ipField, portField;
+    private JPasswordField passField;
     private JRadioButton rbWired, rbWireless;
     private JCheckBox ck1, ck2;
     private JTextArea logArea;
@@ -89,8 +90,10 @@ public class DesktopMain {
         root.add(ipRow);
 
         JPanel passRow = row();
-        passField = field("", 220);
-        passRow.add(label("비밀번호(안심주행 때 값, 없으면 비움)"));
+        passField = new JPasswordField();
+        passField.setMaximumSize(new Dimension(220, 30));
+        passField.setPreferredSize(new Dimension(220, 28));
+        passRow.add(label("비밀번호"));
         passRow.add(passField);
         passRow.add(Box.createHorizontalGlue());
         root.add(passRow);
@@ -166,7 +169,7 @@ public class DesktopMain {
     private void onConnectStatus() {
         if (busy) return;
         String typed = ipField.getText().trim();
-        String pw = passField.getText();
+        String pw = new String(passField.getPassword());
         bg("연결", () -> {
             String ip = resolveIp(typed, port());
             connect(ip, port(), pw);
@@ -180,7 +183,7 @@ public class DesktopMain {
         if (busy) return;
         if (!ck1.isSelected() || !ck2.isSelected()) { log("· 시작 전 확인 두 항목에 모두 체크하세요."); return; }
         String typed = ipField.getText().trim();
-        String pw = passField.getText();
+        String pw = new String(passField.getPassword());
         bg("설치", () -> {
             File carplay = ensurePayload(pickRelease());
             String ip = resolveIp(typed, port());
@@ -193,7 +196,7 @@ public class DesktopMain {
     private void onUninstall() {
         if (busy) return;
         String typed = ipField.getText().trim();
-        String pw = passField.getText();
+        String pw = new String(passField.getPassword());
         bg("되돌리기", () -> {
             File carplay = ensurePayload(pickRelease());
             String ip = resolveIp(typed, port());
@@ -264,7 +267,7 @@ public class DesktopMain {
     private void onReboot() {
         if (busy) return;
         String typed = ipField.getText().trim();
-        String pw = passField.getText();
+        String pw = new String(passField.getPassword());
         bg("재부팅", () -> {
             String ip = resolveIp(typed, port());
             connect(ip, port(), pw);
