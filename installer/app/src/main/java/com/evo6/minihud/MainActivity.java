@@ -281,7 +281,7 @@ public class MainActivity extends Activity {
         final int mode = selectedMode();
         final String pw = passField.getText().toString();
         bg("연결", () -> {
-            String ip = resolveIp(typed, mode, port);
+            String ip = resolveIp(typed, mode, port, pw);
             connect(ip, port, mode, pw);
             log("· 상태 조회 중…");
             InstallEngine eng = new InstallEngine(hu, null, this::log);
@@ -378,7 +378,7 @@ public class MainActivity extends Activity {
         final String pw = passField.getText().toString();
         bg("설치", () -> {
             File carplay = ensurePayload(pickRelease());
-            String ip = resolveIp(typed, mode, port);
+            String ip = resolveIp(typed, mode, port, pw);
             connect(ip, port, mode, pw);
             InstallEngine eng = new InstallEngine(hu, carplay, this::log);
             boolean ok = eng.install();
@@ -395,7 +395,7 @@ public class MainActivity extends Activity {
         final String pw = passField.getText().toString();
         bg("되돌리기", () -> {
             File carplay = ensurePayload(pickRelease());
-            String ip = resolveIp(typed, mode, port);
+            String ip = resolveIp(typed, mode, port, pw);
             connect(ip, port, mode, pw);
             new InstallEngine(hu, carplay, this::log).uninstall();
         });
@@ -408,7 +408,7 @@ public class MainActivity extends Activity {
         final int mode = selectedMode();
         final String pw = passField.getText().toString();
         bg("로그켜기", () -> {
-            String ip = resolveIp(typed, mode, port);
+            String ip = resolveIp(typed, mode, port, pw);
             connect(ip, port, mode, pw);
             new InstallEngine(hu, null, this::log).enableDebugLog();
         });
@@ -421,7 +421,7 @@ public class MainActivity extends Activity {
         final int mode = selectedMode();
         final String pw = passField.getText().toString();
         bg("로그가져오기", () -> {
-            String ip = resolveIp(typed, mode, port);
+            String ip = resolveIp(typed, mode, port, pw);
             connect(ip, port, mode, pw);
             byte[] data = new InstallEngine(hu, null, this::log).fetchLog();
             String where = saveLog(data);
@@ -465,7 +465,7 @@ public class MainActivity extends Activity {
         final int mode = selectedMode();
         final String pw = passField.getText().toString();
         bg("재부팅", () -> {
-            String ip = resolveIp(typed, mode, port);
+            String ip = resolveIp(typed, mode, port, pw);
             connect(ip, port, mode, pw);
             new InstallEngine(hu, null, this::log).reboot();
         });
@@ -474,34 +474,50 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ 연결/백그라운드
 
     /** 입력칸이 비어 있으면 자동 탐색해 IP를 찾아 칸에 채우고 돌려준다. 입력돼 있으면 그대로. */
-    private String resolveIp(String typed, int mode, int port) throws Exception {
+    private String resolveIp(String typed, int mode, int port, String pw) throws Exception {
         if (!typed.isEmpty()) return typed;
         log("· 헤드유닛 IP 자동 탐색…");
-        String ip = autoFindIp(mode, port);
+        String ip = autoFindIp(mode, port, pw);
         final String f = ip;
         runOnUiThread(() -> ipField.setText(f));
-        log("· 찾음: " + ip);
+        log("· 헤드유닛 찾음: " + ip);
         return ip;
     }
 
-    /** 유선: 고정 IP(169.254.199.99) 우선, 없으면 스캔. 무선: 스캔. */
-    private String autoFindIp(int mode, int port) throws Exception {
+    /** 유선: 고정 IP 우선. 둘 다: SSH 열린 기기 중 '진짜 헤드유닛'(uname=hu-*)만 고른다(패처와 동일). */
+    private String autoFindIp(int mode, int port, String pw) throws Exception {
         android.net.Network net = NetTools.find(this, mode);
-        if (mode == NetTools.MODE_ETHERNET && probeOpen(net, NetTools.HU_LINK_LOCAL_PREFIX + "99", port)) {
+        if (mode == NetTools.MODE_ETHERNET && verifyHu(net, NetTools.HU_LINK_LOCAL_PREFIX + "99", port, pw))
             return NetTools.HU_LINK_LOCAL_PREFIX + "99";
-        }
         List<String> own = NetTools.ipv4(this, net);
         List<String> pref = NetTools.prefixes(own, null);
         log("· 스캔 중… (" + pref.size() + "개 대역, 몇 초~십여 초)");
         LinkedHashMap<String, NetTools.Host> res =
                 NetTools.scan(net, pref, own, port, 800, (d, t) -> { if (d == t) log("· 스캔 완료 " + d + "/" + t); });
-        if (res.isEmpty()) throw new Exception("헤드유닛을 찾지 못했습니다. 연결(와이파이 OBD/ENET)을 확인하거나 IP를 직접 입력해 주세요.");
-        for (String h : res.keySet()) if (!NetTools.looksLikeOtherDevice(res.get(h).banner)) return h;
-        return res.keySet().iterator().next();
+        if (res.isEmpty())
+            throw new Exception("SSH(22) 열린 기기를 찾지 못했습니다. 폰이 차량 OBD 와이파이에 연결됐는지 확인하거나 IP를 직접 입력하세요.");
+        // SSH 열린 각 기기에 접속해 헤드유닛(hu-*)인지 검증 — 공유기/어댑터는 건너뜀
+        log("· 헤드유닛 확인 중…");
+        for (String h : res.keySet()) {
+            if (verifyHu(net, h, port, pw)) return h;
+            log("·   " + h + " 는 헤드유닛이 아님(건너뜀)");
+        }
+        throw new Exception("SSH 열린 기기는 찾았지만(예: 공유기 " + res.keySet().iterator().next()
+                + ") 헤드유닛이 아닙니다. 헤드유닛 IP를 직접 입력하거나, 폰이 차량 OBD 네트워크에 연결됐는지 확인하세요.");
     }
 
-    private boolean probeOpen(android.net.Network net, String ip, int port) {
-        try (Socket s = NetTools.open(net, ip, port, 1200)) { return true; } catch (Exception e) { return false; }
+    /** 해당 IP에 접속해 uname 이 hu-* 면 헤드유닛으로 판정(패처의 'HU 파일 확인'에 대응). */
+    private boolean verifyHu(android.net.Network net, String ip, int port, String pw) {
+        HuShell t = null;
+        try {
+            t = HuShell.connect(ip, port, "root", pw == null ? "" : pw, NetTools.jsch(net, 8000), 8000);
+            String node = t.exec("uname -n").text();
+            return node.startsWith("hu");
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (t != null) t.close();
+        }
     }
 
     /** 연결 상태 원 색상(초록=연결, 빨강=끊김). */

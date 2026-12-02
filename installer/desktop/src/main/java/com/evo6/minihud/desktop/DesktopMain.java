@@ -208,7 +208,7 @@ public class DesktopMain {
         String typed = ipField.getText().trim();
         String pw = new String(passField.getPassword());
         bg("연결", () -> {
-            String ip = resolveIp(typed, port());
+            String ip = resolveIp(typed, port(), pw);
             connect(ip, port(), pw);
             InstallEngine eng = new InstallEngine(hu, null, this::log);
             eng.detectNode();
@@ -223,7 +223,7 @@ public class DesktopMain {
         String pw = new String(passField.getPassword());
         bg("설치", () -> {
             File carplay = ensurePayload(pickRelease());
-            String ip = resolveIp(typed, port());
+            String ip = resolveIp(typed, port(), pw);
             connect(ip, port(), pw);
             boolean ok = new InstallEngine(hu, carplay, this::log).install();
             if (ok) log("· 설치 완료. HUD 메뉴 반영을 위해 '재부팅'을 눌러주세요(길안내는 다음 CarPlay 연결부터).");
@@ -236,7 +236,7 @@ public class DesktopMain {
         String pw = new String(passField.getPassword());
         bg("되돌리기", () -> {
             File carplay = ensurePayload(pickRelease());
-            String ip = resolveIp(typed, port());
+            String ip = resolveIp(typed, port(), pw);
             connect(ip, port(), pw);
             new InstallEngine(hu, carplay, this::log).uninstall();
         });
@@ -314,7 +314,7 @@ public class DesktopMain {
         String typed = ipField.getText().trim();
         String pw = new String(passField.getPassword());
         bg("재부팅", () -> {
-            String ip = resolveIp(typed, port());
+            String ip = resolveIp(typed, port(), pw);
             connect(ip, port(), pw);
             new InstallEngine(hu, null, this::log).reboot();
         });
@@ -325,7 +325,7 @@ public class DesktopMain {
         String typed = ipField.getText().trim();
         String pw = new String(passField.getPassword());
         bg("로그켜기", () -> {
-            String ip = resolveIp(typed, port());
+            String ip = resolveIp(typed, port(), pw);
             connect(ip, port(), pw);
             new InstallEngine(hu, null, this::log).enableDebugLog();
         });
@@ -336,7 +336,7 @@ public class DesktopMain {
         String typed = ipField.getText().trim();
         String pw = new String(passField.getPassword());
         bg("로그가져오기", () -> {
-            String ip = resolveIp(typed, port());
+            String ip = resolveIp(typed, port(), pw);
             connect(ip, port(), pw);
             byte[] data = new InstallEngine(hu, null, this::log).fetchLog();
             File dir = new File(System.getProperty("user.home"), "Downloads");
@@ -349,20 +349,19 @@ public class DesktopMain {
     }
 
     /** 입력칸이 비어 있으면 자동 탐색해 IP를 찾아 칸에 채우고 돌려준다. */
-    private String resolveIp(String typed, int port) throws Exception {
+    private String resolveIp(String typed, int port, String pw) throws Exception {
         if (!typed.isEmpty()) return typed;
         log("· 헤드유닛 IP 자동 탐색…");
-        String ip = autoFindIp(port);
+        String ip = autoFindIp(port, pw);
         SwingUtilities.invokeLater(() -> ipField.setText(ip));
-        log("· 찾음: " + ip);
+        log("· 헤드유닛 찾음: " + ip);
         return ip;
     }
 
-    /** 유선: 고정 IP(169.254.199.99) 우선, 없으면 스캔. 무선: 스캔. */
-    private String autoFindIp(int port) throws Exception {
-        if (mode() == DesktopNet.MODE_WIRED && probeOpen(DesktopNet.HU_LINK_LOCAL_PREFIX + "99", port)) {
+    /** SSH 열린 기기 중 '진짜 헤드유닛'(uname=hu-*)만 고른다(패처와 동일). 공유기/어댑터는 건너뜀. */
+    private String autoFindIp(int port, String pw) throws Exception {
+        if (mode() == DesktopNet.MODE_WIRED && verifyHu(DesktopNet.HU_LINK_LOCAL_PREFIX + "99", port, pw))
             return DesktopNet.HU_LINK_LOCAL_PREFIX + "99";
-        }
         java.util.List<String> own = DesktopNet.localIPv4(mode());
         java.util.LinkedHashSet<String> prefSet = new java.util.LinkedHashSet<>();
         for (String ip : own) { String p = DesktopNet.prefixOf(ip); if (p != null) prefSet.add(p); }
@@ -370,14 +369,28 @@ public class DesktopMain {
         java.util.List<String> pref = new java.util.ArrayList<>(prefSet);
         log("· 스캔 중… (" + pref.size() + "개 대역, 몇 초~십여 초)");
         java.util.LinkedHashMap<String, String> res = DesktopNet.scan(pref, own, port, 800);
-        if (res.isEmpty()) throw new Exception("헤드유닛을 찾지 못했습니다. 연결을 확인하거나 IP를 직접 입력해 주세요.");
-        for (java.util.Map.Entry<String, String> e : res.entrySet())
-            if (!DesktopNet.looksLikeOtherDevice(e.getValue())) return e.getKey();
-        return res.keySet().iterator().next();
+        if (res.isEmpty())
+            throw new Exception("SSH(22) 열린 기기를 찾지 못했습니다. 차량 네트워크 연결을 확인하거나 IP를 직접 입력하세요.");
+        log("· 헤드유닛 확인 중…");
+        for (String h : res.keySet()) {
+            if (verifyHu(h, port, pw)) return h;
+            log("·   " + h + " 는 헤드유닛이 아님(건너뜀)");
+        }
+        throw new Exception("SSH 열린 기기는 찾았지만(예: 공유기 " + res.keySet().iterator().next()
+                + ") 헤드유닛이 아닙니다. 헤드유닛 IP를 직접 입력하거나 차량 네트워크 연결을 확인하세요.");
     }
 
-    private boolean probeOpen(String ip, int port) {
-        try (java.net.Socket s = DesktopNet.open(ip, port, 1200)) { return true; } catch (Exception e) { return false; }
+    /** 접속해 uname 이 hu-* 면 헤드유닛으로 판정. */
+    private boolean verifyHu(String ip, int port, String pw) {
+        HuShell t = null;
+        try {
+            t = HuShell.connect(ip, port, "root", pw == null ? "" : pw, DesktopNet.jsch(8000), 8000);
+            return t.exec("uname -n").text().startsWith("hu");
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (t != null) t.close();
+        }
     }
 
     private void connect(String ip, int port, String pass) throws Exception {
