@@ -1,0 +1,95 @@
+name: Build HUD release (ETA + MINI menu from source)
+
+# 업스트림 소스에 "HUD에 남은거리+도착시간 표시" 패치(hud_eta) + MINI 메뉴 패치를 입혀
+# 직접 컴파일(clang+lld)하고 우리 payload 포맷으로 재포장해 발행한다.
+# (단순 재포장이 아니라 소스 빌드. 업스트림 바이너리 대신 우리가 빌드한 .so 사용)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "버전 (예: 1.6.2)"
+        required: true
+        default: "1.6.2"
+      upstream_zip:
+        description: "업스트림 소스 zip 경로"
+        required: true
+        default: "upstream/nbtevo-carplay-advanced-1.6.0.zip"
+      mini_menu:
+        description: "차량선택 MINI 3종 메뉴 적용(true/false)"
+        required: true
+        default: "true"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain (clang + lld + zsh)
+        run: sudo apt-get update && sudo apt-get install -y clang lld zsh zip
+
+      - name: Unpack upstream source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f "${{ github.event.inputs.upstream_zip }}" || { echo "zip 없음"; exit 1; }
+          rm -rf work && mkdir -p work
+          unzip -q "${{ github.event.inputs.upstream_zip }}" -d work
+          ROOT=$(dirname "$(find work -name build.sh | head -1)")
+          test -n "$ROOT" || { echo "build.sh 없음(소스 zip 아님)"; exit 1; }
+          echo "ROOT=$ROOT" >> "$GITHUB_ENV"
+
+      - name: Apply HUD ETA patch
+        shell: bash
+        run: python3 patch/hud_eta.py "$ROOT/src"
+
+      - name: Build plugin from source
+        shell: bash
+        run: |
+          cd "$ROOT"
+          chmod +x build.sh
+          LLD=$(command -v ld.lld) zsh build.sh
+
+      - name: Apply MINI menu patch (optional)
+        shell: bash
+        run: |
+          if [ "${{ github.event.inputs.mini_menu }}" = "true" ]; then
+            python3 patch/mini_menu.py "$ROOT/plugin"
+          fi
+
+      - name: Assemble payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          VER="${{ github.event.inputs.version }}"
+          rm -rf out && mkdir -p out/carplay
+          cp "$ROOT/carplay-advanced.sh" out/carplay/
+          cp "$ROOT"/plugin/* out/carplay/
+          [ -f "$ROOT/LICENSE" ] && cp "$ROOT/LICENSE" out/carplay/ || true
+          [ -f "$ROOT/NOTICE" ] && cp "$ROOT/NOTICE" out/carplay/ || true
+          printf 'V%s\n' "$VER" > out/carplay/VERSION.txt
+          need="carplay-advanced.sh librghook.so librghook-kombi.so librghook-most.so librghook-both.so libcpprobe.so libcpreboot.so boot.sh CarPlayMenu.manifest CarPlayMenu-hud.xml CarPlayMenu_ALL_Texts.zip libCarPlayMenu-hud.so"
+          for f in $need; do test -f "out/carplay/$f" || { echo "필수 파일 누락: $f"; exit 1; }; done
+          cd out
+          zip -r -q "mini-hud-payload-V${VER}.zip" carplay
+          sha256sum "mini-hud-payload-V${VER}.zip" | tee SHA256SUMS.txt
+          ls -la
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.event.inputs.version }}
+          name: MINI HUD payload V${{ github.event.inputs.version }} (ETA/남은거리 HUD 표시 + MINI 메뉴)
+          body: |
+            업스트림 nbtevo-carplay-advanced 소스에서 직접 빌드한 버전입니다.
+            - HUD 길안내 줄에 **남은거리 + 도착시간** 표시(아이폰 제공 문자열, hud_eta_off 로 끔)
+            - 차량선택 MINI 3종 메뉴(mini_menu=true 일 때)
+            실차 확인 권장. 과하면 메뉴/스위치로 조정, 문제 시 되돌리기/재설치.
+            플러그인 라이선스: PolyForm Noncommercial 1.0.0.
+          files: |
+            out/mini-hud-payload-V${{ github.event.inputs.version }}.zip
+            out/SHA256SUMS.txt
