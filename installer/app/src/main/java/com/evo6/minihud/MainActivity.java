@@ -28,7 +28,9 @@ import com.evo6.minihud.core.InstallEngine;
 import com.evo6.minihud.core.Ota;
 
 import java.io.File;
+import java.net.Socket;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 
 /**
@@ -104,7 +106,7 @@ public class MainActivity extends Activity {
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
-        ipField = input("헤드유닛 IP (예: 169.254.199.99)", 3f);
+        ipField = input("헤드유닛 IP (비워두면 자동 탐색)", 3f);
         portField = input("포트", 1f);
         portField.setText("22");
         row.addView(ipField);
@@ -154,7 +156,7 @@ public class MainActivity extends Activity {
 
         root.addView(col);
         setContentView(root);
-        log("준비됨. 연결 방식을 고르고 헤드유닛 IP를 입력한 뒤 '연결 / 상태확인'을 누르세요.");
+        log("준비됨. 연결 방식(유선/무선)을 고르고 '연결 / 상태확인'을 누르세요. IP는 비워두면 자동으로 찾습니다(유선=고정 IP, 무선=스캔).");
         refreshButtons();
     }
 
@@ -199,11 +201,11 @@ public class MainActivity extends Activity {
 
     private void onConnectStatus() {
         if (busy) return;
-        final String ip = ipField.getText().toString().trim();
-        if (ip.isEmpty()) { log("· IP를 입력하세요."); return; }
+        final String typed = ipField.getText().toString().trim();
         final int port = parsePort();
         final int mode = selectedMode();
         bg("연결", () -> {
+            String ip = resolveIp(typed, mode, port);
             connect(ip, port, mode);
             log("· 상태 조회 중…");
             InstallEngine eng = new InstallEngine(hu, null, this::log);
@@ -284,12 +286,12 @@ public class MainActivity extends Activity {
     private void onInstall() {
         if (busy) return;
         if (!ck1.isChecked() || !ck2.isChecked()) { log("· 시작 전 확인 두 항목에 모두 체크하세요."); return; }
-        final String ip = ipField.getText().toString().trim();
-        if (ip.isEmpty()) { log("· IP를 입력하세요."); return; }
+        final String typed = ipField.getText().toString().trim();
         final int port = parsePort();
         final int mode = selectedMode();
         bg("설치", () -> {
             File carplay = ensurePayload(pickRelease());
+            String ip = resolveIp(typed, mode, port);
             connect(ip, port, mode);
             InstallEngine eng = new InstallEngine(hu, carplay, this::log);
             boolean ok = eng.install();
@@ -300,12 +302,12 @@ public class MainActivity extends Activity {
 
     private void onUninstall() {
         if (busy) return;
-        final String ip = ipField.getText().toString().trim();
-        if (ip.isEmpty()) { log("· IP를 입력하세요."); return; }
+        final String typed = ipField.getText().toString().trim();
         final int port = parsePort();
         final int mode = selectedMode();
         bg("되돌리기", () -> {
             File carplay = ensurePayload(pickRelease());
+            String ip = resolveIp(typed, mode, port);
             connect(ip, port, mode);
             new InstallEngine(hu, carplay, this::log).uninstall();
         });
@@ -313,17 +315,48 @@ public class MainActivity extends Activity {
 
     private void onReboot() {
         if (busy) return;
-        final String ip = ipField.getText().toString().trim();
-        if (ip.isEmpty()) { log("· IP를 입력하세요."); return; }
+        final String typed = ipField.getText().toString().trim();
         final int port = parsePort();
         final int mode = selectedMode();
         bg("재부팅", () -> {
+            String ip = resolveIp(typed, mode, port);
             connect(ip, port, mode);
             new InstallEngine(hu, null, this::log).reboot();
         });
     }
 
     // ------------------------------------------------------------------ 연결/백그라운드
+
+    /** 입력칸이 비어 있으면 자동 탐색해 IP를 찾아 칸에 채우고 돌려준다. 입력돼 있으면 그대로. */
+    private String resolveIp(String typed, int mode, int port) throws Exception {
+        if (!typed.isEmpty()) return typed;
+        log("· 헤드유닛 IP 자동 탐색…");
+        String ip = autoFindIp(mode, port);
+        final String f = ip;
+        runOnUiThread(() -> ipField.setText(f));
+        log("· 찾음: " + ip);
+        return ip;
+    }
+
+    /** 유선: 고정 IP(169.254.199.99) 우선, 없으면 스캔. 무선: 스캔. */
+    private String autoFindIp(int mode, int port) throws Exception {
+        android.net.Network net = NetTools.find(this, mode);
+        if (mode == NetTools.MODE_ETHERNET && probeOpen(net, NetTools.HU_LINK_LOCAL_PREFIX + "99", port)) {
+            return NetTools.HU_LINK_LOCAL_PREFIX + "99";
+        }
+        List<String> own = NetTools.ipv4(this, net);
+        List<String> pref = NetTools.prefixes(own, null);
+        log("· 스캔 중… (" + pref.size() + "개 대역, 몇 초~십여 초)");
+        LinkedHashMap<String, NetTools.Host> res =
+                NetTools.scan(net, pref, own, port, 800, (d, t) -> { if (d == t) log("· 스캔 완료 " + d + "/" + t); });
+        if (res.isEmpty()) throw new Exception("헤드유닛을 찾지 못했습니다. 연결(와이파이 OBD/ENET)을 확인하거나 IP를 직접 입력해 주세요.");
+        for (String h : res.keySet()) if (!NetTools.looksLikeOtherDevice(res.get(h).banner)) return h;
+        return res.keySet().iterator().next();
+    }
+
+    private boolean probeOpen(android.net.Network net, String ip, int port) {
+        try (Socket s = NetTools.open(net, ip, port, 1200)) { return true; } catch (Exception e) { return false; }
+    }
 
     private void connect(String ip, int port, int mode) throws Exception {
         closeSession();

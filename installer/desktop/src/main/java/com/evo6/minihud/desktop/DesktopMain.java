@@ -70,9 +70,9 @@ public class DesktopMain {
         root.add(modeRow);
 
         JPanel ipRow = row();
-        ipField = field("169.254.199.99", 220);
+        ipField = field("", 220);
         portField = field("22", 70);
-        ipRow.add(label("IP"));
+        ipRow.add(label("IP(비워두면 자동 탐색)"));
         ipRow.add(ipField);
         ipRow.add(label("  포트"));
         ipRow.add(portField);
@@ -130,7 +130,7 @@ public class DesktopMain {
         f.setLocationRelativeTo(null);
         f.setVisible(true);
 
-        log("준비됨. 연결 방식을 고르고 헤드유닛 IP를 입력한 뒤 '연결 / 상태확인'을 누르세요.");
+        log("준비됨. 연결 방식(유선/무선)을 고르고 '연결 / 상태확인'을 누르세요. IP는 비워두면 자동으로 찾습니다(유선=고정 IP, 무선=스캔).");
         refresh();
     }
 
@@ -141,9 +141,9 @@ public class DesktopMain {
 
     private void onConnectStatus() {
         if (busy) return;
-        String ip = ipField.getText().trim();
-        if (ip.isEmpty()) { log("· IP를 입력하세요."); return; }
+        String typed = ipField.getText().trim();
         bg("연결", () -> {
+            String ip = resolveIp(typed, port());
             connect(ip, port());
             InstallEngine eng = new InstallEngine(hu, null, this::log);
             eng.detectNode();
@@ -154,10 +154,10 @@ public class DesktopMain {
     private void onInstall() {
         if (busy) return;
         if (!ck1.isSelected() || !ck2.isSelected()) { log("· 시작 전 확인 두 항목에 모두 체크하세요."); return; }
-        String ip = ipField.getText().trim();
-        if (ip.isEmpty()) { log("· IP를 입력하세요."); return; }
+        String typed = ipField.getText().trim();
         bg("설치", () -> {
             File carplay = ensurePayload(pickRelease());
+            String ip = resolveIp(typed, port());
             connect(ip, port());
             boolean ok = new InstallEngine(hu, carplay, this::log).install();
             if (ok) log("· 설치 완료. HUD 메뉴 반영을 위해 '재부팅'을 눌러주세요(길안내는 다음 CarPlay 연결부터).");
@@ -166,10 +166,10 @@ public class DesktopMain {
 
     private void onUninstall() {
         if (busy) return;
-        String ip = ipField.getText().trim();
-        if (ip.isEmpty()) { log("· IP를 입력하세요."); return; }
+        String typed = ipField.getText().trim();
         bg("되돌리기", () -> {
             File carplay = ensurePayload(pickRelease());
+            String ip = resolveIp(typed, port());
             connect(ip, port());
             new InstallEngine(hu, carplay, this::log).uninstall();
         });
@@ -236,12 +236,44 @@ public class DesktopMain {
 
     private void onReboot() {
         if (busy) return;
-        String ip = ipField.getText().trim();
-        if (ip.isEmpty()) { log("· IP를 입력하세요."); return; }
+        String typed = ipField.getText().trim();
         bg("재부팅", () -> {
+            String ip = resolveIp(typed, port());
             connect(ip, port());
             new InstallEngine(hu, null, this::log).reboot();
         });
+    }
+
+    /** 입력칸이 비어 있으면 자동 탐색해 IP를 찾아 칸에 채우고 돌려준다. */
+    private String resolveIp(String typed, int port) throws Exception {
+        if (!typed.isEmpty()) return typed;
+        log("· 헤드유닛 IP 자동 탐색…");
+        String ip = autoFindIp(port);
+        SwingUtilities.invokeLater(() -> ipField.setText(ip));
+        log("· 찾음: " + ip);
+        return ip;
+    }
+
+    /** 유선: 고정 IP(169.254.199.99) 우선, 없으면 스캔. 무선: 스캔. */
+    private String autoFindIp(int port) throws Exception {
+        if (mode() == DesktopNet.MODE_WIRED && probeOpen(DesktopNet.HU_LINK_LOCAL_PREFIX + "99", port)) {
+            return DesktopNet.HU_LINK_LOCAL_PREFIX + "99";
+        }
+        java.util.List<String> own = DesktopNet.localIPv4(mode());
+        java.util.LinkedHashSet<String> prefSet = new java.util.LinkedHashSet<>();
+        for (String ip : own) { String p = DesktopNet.prefixOf(ip); if (p != null) prefSet.add(p); }
+        prefSet.add(DesktopNet.HU_LINK_LOCAL_PREFIX);
+        java.util.List<String> pref = new java.util.ArrayList<>(prefSet);
+        log("· 스캔 중… (" + pref.size() + "개 대역, 몇 초~십여 초)");
+        java.util.LinkedHashMap<String, String> res = DesktopNet.scan(pref, own, port, 800);
+        if (res.isEmpty()) throw new Exception("헤드유닛을 찾지 못했습니다. 연결을 확인하거나 IP를 직접 입력해 주세요.");
+        for (java.util.Map.Entry<String, String> e : res.entrySet())
+            if (!DesktopNet.looksLikeOtherDevice(e.getValue())) return e.getKey();
+        return res.keySet().iterator().next();
+    }
+
+    private boolean probeOpen(String ip, int port) {
+        try (java.net.Socket s = DesktopNet.open(ip, port, 1200)) { return true; } catch (Exception e) { return false; }
     }
 
     private void connect(String ip, int port) throws Exception {

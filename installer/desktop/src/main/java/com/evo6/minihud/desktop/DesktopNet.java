@@ -18,6 +18,67 @@ final class DesktopNet {
     static final String HU_LINK_LOCAL_PREFIX = "169.254.199.";
     static final int MODE_WIRED = 0, MODE_WIRELESS = 1;
 
+    /** "192.168.1.23" → "192.168.1." */
+    static String prefixOf(String ip) {
+        String[] p = ip.split("\\.");
+        if (p.length < 4) return null;
+        return p[0] + "." + p[1] + "." + p[2] + ".";
+    }
+
+    /** SSH 식별 문자열(접속 직후 서버가 보냄). 못 읽으면 "". */
+    static String banner(java.net.Socket s, int timeoutMs) {
+        try {
+            s.setSoTimeout(timeoutMs);
+            java.io.InputStream in = s.getInputStream();
+            StringBuilder b = new StringBuilder();
+            int c;
+            while (b.length() < 200 && (c = in.read()) >= 0) {
+                if (c == '\n') break;
+                if (c >= 0x20 && c < 0x7f) b.append((char) c);
+            }
+            return b.toString().trim();
+        } catch (IOException e) { return ""; }
+    }
+
+    static boolean looksLikeOtherDevice(String banner) {
+        String b = banner.toLowerCase(java.util.Locale.ROOT);
+        return b.contains("ubuntu") || b.contains("debian") || b.contains("raspbian") || b.contains("synology")
+                || b.contains("windows") || b.contains("freebsd") || b.contains("openwrt");
+    }
+
+    /** 대역들의 .1~.254 port 를 동시에 두드려 열린 호스트를 찾는다(169.254.199.x 우선). */
+    static java.util.LinkedHashMap<String, String> scan(List<String> prefixes, List<String> exclude,
+                                                        int port, int timeoutMs) throws InterruptedException {
+        final java.util.Map<String, String> open = new java.util.concurrent.ConcurrentHashMap<>();
+        java.util.concurrent.ExecutorService ex = java.util.concurrent.Executors.newFixedThreadPool(64);
+        for (String p : prefixes) for (int i = 1; i <= 254; i++) {
+            final String h = p + i;
+            if (exclude.contains(h)) continue;
+            ex.execute(() -> {
+                try (java.net.Socket s = open(h, port, timeoutMs)) {
+                    open.put(h, banner(s, Math.max(1500, timeoutMs * 2)));
+                } catch (IOException ignored) {}
+            });
+        }
+        ex.shutdown();
+        if (!ex.awaitTermination(5, java.util.concurrent.TimeUnit.MINUTES)) ex.shutdownNow();
+        List<String> keys = new ArrayList<>(open.keySet());
+        keys.sort((a, b) -> {
+            boolean la = a.startsWith(HU_LINK_LOCAL_PREFIX), lb = b.startsWith(HU_LINK_LOCAL_PREFIX);
+            if (la != lb) return la ? -1 : 1;
+            return Long.compare(ipKey(a), ipKey(b));
+        });
+        java.util.LinkedHashMap<String, String> r = new java.util.LinkedHashMap<>();
+        for (String k : keys) r.put(k, open.get(k));
+        return r;
+    }
+
+    private static long ipKey(String ip) {
+        long v = 0;
+        for (String p : ip.split("\\.")) { try { v = v * 256 + Integer.parseInt(p); } catch (NumberFormatException e) { v *= 256; } }
+        return v;
+    }
+
     static boolean isWireless(NetworkInterface ni) {
         String s;
         try { s = (ni.getName() + " " + ni.getDisplayName()).toLowerCase(); }
