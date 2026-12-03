@@ -84,8 +84,10 @@ public final class InstallEngine {
 
     /** 플러그인 스위치 폴더(HMI). */
     private static final String SW_DIR = "/var/opt/hmi/data/rw/carplaymenu";
-    /** 플러그인 로그(헤드유닛 RAM). 시동 끄면 지워짐. */
+    /** 플러그인 HUD 그리기 로그(헤드유닛 RAM). 시동 끄면 지워짐. */
     private static final String LOG_PATH = "/dev/shmem/carplaymenu.log";
+    /** 카플레이 길안내 데이터 로그(mm-ipod/librghook). 턴·차로·ETA·카메라 등 들어오는 데이터. */
+    private static final String RGLOG_PATH = "/var/iap/rghook.log";
 
     /** 디버그 로그 켜기: debug_log + hud_debug 스위치 파일 생성. */
     public boolean enableDebugLog() throws IOException {
@@ -106,16 +108,36 @@ public final class InstallEngine {
         return ok;
     }
 
-    /** 로그 파일 내용을 가져온다(raw). 없으면 예외. */
+    /** 두 로그(HUD 그리기 + 카플레이 데이터)를 헤더와 함께 하나로 묶어 가져온다. 둘 다 없으면 예외. */
     public byte[] fetchLog() throws IOException {
         detectNode();
-        HuShell.Result r = hu.exec(on + "/bin/cat " + HuShell.q(LOG_PATH), null, null, 0, 120000);
-        if (!r.ok())
-            throw new IOException("로그를 읽을 수 없습니다 (" + LOG_PATH + "). 디버그 로그를 켠 뒤 순정 내비를 실행했는지, 시동이 켜져 있는지 확인하세요.");
-        if (r.out.length == 0)
-            throw new IOException("로그가 비어 있습니다. 로그를 켠 다음 순정 내비 안내를 시작했는지 확인하세요(시동 끄면 지워집니다).");
-        say("로그 " + String.format("%,d", r.out.length) + " 바이트 가져옴.");
-        return r.out;
+        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+        int got = 0;
+        got += appendLog(bos, LOG_PATH,   "HUD 그리기 로그 (carplaymenu.log)");
+        got += appendLog(bos, RGLOG_PATH, "카플레이 데이터 로그 (rghook.log)");
+        if (got == 0)
+            throw new IOException("로그가 비어 있습니다. 디버그 로그를 켠 뒤 내비 안내를 시작하고(턴을 몇 번 지나가야 기록됨), 시동 끄기 전에 가져오세요.");
+        byte[] all = bos.toByteArray();
+        say("로그 " + String.format("%,d", all.length) + " 바이트 가져옴(" + got + "개 파일).");
+        return all;
+    }
+
+    /** 로그 파일 하나를 헤더와 함께 bos 에 덧붙인다. 성공 1, 없거나 비면 0. */
+    private int appendLog(java.io.ByteArrayOutputStream bos, String path, String title) {
+        try {
+            HuShell.Result r = hu.exec(on + "/bin/cat " + HuShell.q(path), null, null, 0, 120000);
+            if (!r.ok() || r.out == null || r.out.length == 0) { say("· " + title + ": 없음/비어 있음"); return 0; }
+            String hdr = "\n==================== " + title + " : " + path
+                    + " (" + String.format("%,d", r.out.length) + " 바이트) ====================\n";
+            bos.write(hdr.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            bos.write(r.out);
+            bos.write('\n');
+            say("· " + title + ": " + String.format("%,d", r.out.length) + " 바이트");
+            return 1;
+        } catch (Exception e) {
+            say("· " + title + ": 읽기 실패 (" + e.getMessage() + ")");
+            return 0;
+        }
     }
 
     /** 파일 업로드 후 바이트 단위 재검증(cmp 대응). */

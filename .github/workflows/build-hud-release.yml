@@ -23,6 +23,10 @@ on:
         description: "메뉴 한국어 추가(ko-KR)(true/false)"
         required: true
         default: "true"
+      debug_caps:
+        description: "로그 상한 해제(캡처용 디버그 빌드, true/false) — 평소엔 false"
+        required: false
+        default: "false"
 
 permissions:
   contents: write
@@ -70,6 +74,13 @@ jobs:
         run: |
           if [ "${{ github.event.inputs.korean }}" = "true" ]; then
             python3 patch/ko_texts.py "$ROOT/plugin"
+          fi
+
+      - name: Apply debug log cap removal (optional, 캡처용)
+        shell: bash
+        run: |
+          if [ "${{ github.event.inputs.debug_caps }}" = "true" ]; then
+            python3 patch/hud_debug_caps.py "$ROOT"
           fi
 
       - name: Assemble payload
