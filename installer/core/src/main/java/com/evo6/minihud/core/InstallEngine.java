@@ -32,10 +32,11 @@ public final class InstallEngine {
     /** hu-omap 의 업로드 폴더(스크립트와 동일). 설치 후 삭제된다. */
     public static final String STAGE = "/fs/sda1/opt/carplay-advanced-upload";
 
-    /** HUD 모드 파일 집합 (carplay-advanced.sh FILES_HUD 와 동일, 순서·이름 일치). */
+    /** HUD 모드 파일 집합 (carplay-advanced.sh 의 FILES_HUD 와 동일, 순서·이름 일치).
+     *  주의: restart.sh 가 반드시 포함되어야 한다. 빠지면 설치 스크립트가 "No complete plugin"으로 실패한다. */
     public static final String[] FILES_HUD = {
             "librghook.so", "librghook-kombi.so", "librghook-most.so", "librghook-both.so",
-            "libcpprobe.so", "libcpreboot.so", "boot.sh",
+            "libcpprobe.so", "libcpreboot.so", "boot.sh", "restart.sh",
             "CarPlayMenu.manifest", "CarPlayMenu-hud.xml", "CarPlayMenu_ALL_Texts.zip", "libCarPlayMenu-hud.so"
     };
 
