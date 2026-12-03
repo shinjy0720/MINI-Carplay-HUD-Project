@@ -89,14 +89,22 @@ public final class InstallEngine {
     /** 카플레이 길안내 데이터 로그(mm-ipod/librghook). 턴·차로·ETA·카메라 등 들어오는 데이터. */
     private static final String RGLOG_PATH = "/var/iap/rghook.log";
 
-    /** 디버그 로그 켜기: debug_log + hud_debug 스위치 파일 생성. */
+    /** 디버그 로그 켜기: debug_log + hud_debug 스위치 파일 생성 + 기존 로그 초기화(새 캡처 깨끗하게). */
     public boolean enableDebugLog() throws IOException {
         detectNode();
         HuShell.Result r = omap("/bin/ksh -c 'mkdir -p " + SW_DIR + "; : > " + SW_DIR + "/debug_log; : > " + SW_DIR + "/hud_debug; echo DONE'");
         boolean ok = r.text().contains("DONE");
-        if (ok) say("디버그 로그 ON. 이제 순정 내비로 안내를 시작하세요(이미 떠 있었다면 내비를 껐다 다시 시작).");
-        else say("로그 켜기 실패: " + r.text());
+        if (ok) {
+            clearLogs();
+            say("디버그 로그 ON + 기존 로그 초기화. 이제 한 가지만 골라 안내를 시작하세요(순정 내비 또는 카플레이), 턴 몇 번 지난 뒤 해당 버튼으로 가져오기.");
+        } else say("로그 켜기 실패: " + r.text());
         return ok;
+    }
+
+    /** 두 로그 파일 비우기(실패 무시). 캡처를 깨끗하게 시작하기 위함. */
+    public void clearLogs() {
+        try { hu.exec(on + "/bin/ksh -c ': > " + LOG_PATH + " 2>/dev/null; : > " + RGLOG_PATH + " 2>/dev/null; echo OK'",
+                null, null, 0, 60000); } catch (Exception ignored) {}
     }
 
     /** 디버그 로그 끄기(스위치 파일 삭제). */
@@ -108,17 +116,23 @@ public final class InstallEngine {
         return ok;
     }
 
-    /** 두 로그(HUD 그리기 + 카플레이 데이터)를 헤더와 함께 하나로 묶어 가져온다. 둘 다 없으면 예외. */
-    public byte[] fetchLog() throws IOException {
+    /** 두 로그(HUD 그리기 + 카플레이 데이터)를 헤더와 함께 하나로 묶어 가져온다. 둘 다 없으면 예외.
+     *  scenario: 이 캡처가 "순정 내비" 인지 "카플레이" 인지(로그 맨 앞 배너로 기록). */
+    public byte[] fetchLog(String scenario) throws IOException {
         detectNode();
         java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+        try {
+            String banner = "#################### 캡처 시나리오: " + scenario
+                    + " #################### (" + new java.util.Date() + ")\n";
+            bos.write(banner.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (IOException ignored) {}
         int got = 0;
         got += appendLog(bos, LOG_PATH,   "HUD 그리기 로그 (carplaymenu.log)");
         got += appendLog(bos, RGLOG_PATH, "카플레이 데이터 로그 (rghook.log)");
         if (got == 0)
-            throw new IOException("로그가 비어 있습니다. 디버그 로그를 켠 뒤 내비 안내를 시작하고(턴을 몇 번 지나가야 기록됨), 시동 끄기 전에 가져오세요.");
+            throw new IOException("로그가 비어 있습니다. 디버그 로그를 켠 뒤 안내를 시작하고(턴을 몇 번 지나가야 기록됨), 시동 끄기 전에 가져오세요.");
         byte[] all = bos.toByteArray();
-        say("로그 " + String.format("%,d", all.length) + " 바이트 가져옴(" + got + "개 파일).");
+        say("로그 " + String.format("%,d", all.length) + " 바이트 가져옴(" + got + "개 파일, 시나리오: " + scenario + ").");
         return all;
     }
 

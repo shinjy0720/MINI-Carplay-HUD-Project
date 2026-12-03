@@ -33,7 +33,7 @@ public class DesktopMain {
     private JRadioButton rbWired, rbWireless;
     private JCheckBox ck1, ck2;
     private JTextArea logArea;
-    private JButton btnConnect, btnInstall, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch, btnLogOn, btnLogGet;
+    private JButton btnConnect, btnInstall, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch, btnLogOn, btnLogGetOem, btnLogGetCp;
     private JComboBox<String> releaseCombo;
     private JRadioButton rbSrcOurs, rbSrcUp;
     private volatile List<Ota.Release> releases = new ArrayList<>();
@@ -157,11 +157,12 @@ public class DesktopMain {
         root.add(actions);
 
         root.add(section("진단 로그 (풀레이아웃 분석용)"));
-        root.add(sub("순서: 로그 켜기 → 순정 내비 안내 시작 → 로그 가져오기(시동 끄기 전). 저장된 로그 파일을 채팅에 올려주세요."));
+        root.add(sub("한 번에 한 가지만: 로그 켜기(초기화) → 그 내비로만 안내 시작 → 턴 몇 번 지난 뒤 해당 버튼으로 가져오기(시동 끄기 전). 저장된 파일을 채팅에 올려주세요."));
         JPanel logRow = row();
         btnLogOn = button("디버그 로그 켜기", CARD, e -> onLogOn());
-        btnLogGet = button("로그 가져오기", CARD, e -> onLogGet());
-        logRow.add(btnLogOn); logRow.add(btnLogGet);
+        btnLogGetOem = button("순정 HUD 로그 가져오기", CARD, e -> onLogGet("순정 내비", "oem"));
+        btnLogGetCp = button("카플레이 HUD 로그 가져오기", CARD, e -> onLogGet("카플레이", "carplay"));
+        logRow.add(btnLogOn); logRow.add(btnLogGetOem); logRow.add(btnLogGetCp);
         logRow.add(Box.createHorizontalGlue());
         root.add(logRow);
 
@@ -331,19 +332,19 @@ public class DesktopMain {
         });
     }
 
-    private void onLogGet() {
+    private void onLogGet(String scenario, String prefix) {
         if (busy) return;
         String typed = ipField.getText().trim();
         String pw = new String(passField.getPassword());
-        bg("로그가져오기", () -> {
+        bg("로그가져오기(" + scenario + ")", () -> {
             String ip = resolveIp(typed, port(), pw);
             connect(ip, port(), pw);
-            byte[] data = new InstallEngine(hu, null, this::log).fetchLog();
+            byte[] data = new InstallEngine(hu, null, this::log).fetchLog(scenario);
             File dir = new File(System.getProperty("user.home"), "Downloads");
             if (!dir.isDirectory()) dir = new File(System.getProperty("user.home"));
-            File f = new File(dir, "carplaymenu-" + System.currentTimeMillis() + ".log");
+            File f = new File(dir, prefix + "-hud-" + System.currentTimeMillis() + ".log");
             try (java.io.OutputStream os = new java.io.FileOutputStream(f)) { os.write(data); }
-            log("· 로그 저장됨: " + f.getAbsolutePath());
+            log("· [" + scenario + "] 로그 저장됨: " + f.getAbsolutePath());
             log("· 이 파일을 채팅에 올려주세요.");
         });
     }
@@ -434,7 +435,7 @@ public class DesktopMain {
         SwingUtilities.invokeLater(() -> {
             boolean ready = ck1.isSelected() && ck2.isSelected() && !busy;
             btnInstall.setEnabled(ready);
-            for (JButton b : new JButton[]{btnConnect, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch, btnLogOn, btnLogGet}) b.setEnabled(!busy);
+            for (JButton b : new JButton[]{btnConnect, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch, btnLogOn, btnLogGetOem, btnLogGetCp}) b.setEnabled(!busy);
         });
     }
 
