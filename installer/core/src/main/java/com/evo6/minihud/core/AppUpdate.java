@@ -4,8 +4,8 @@ import java.io.IOException;
 import java.util.List;
 
 /**
- * 이 앱 자체의 업데이트 확인. GitHub 공개 릴리스(app-android-v1.0.N / app-pc-v1.0.N)를 로그인 없이 읽는다.
- * 버전 비교는 빌드 번호 N(안드로이드 versionCode, PC app.version 의 마지막 숫자)으로 한다.
+ * 이 앱 자체의 업데이트 확인. GitHub 공개 릴리스(app-android-v2.0.P-N / app-pc-v2.0.P-N, 예전 v1.0.N)를 로그인 없이 읽는다.
+ * 버전 비교는 태그 끝의 빌드 번호 N(안드로이드 versionCode, PC app.build)으로 한다.
  */
 public final class AppUpdate {
 
@@ -15,7 +15,14 @@ public final class AppUpdate {
         public final Ota.Asset asset;
         public final int build;
         Info(Ota.Release r, Ota.Asset a, int b) { release = r; asset = a; build = b; }
-        public String version() { return "1.0." + build; }
+        /** 화면 표시 버전: 태그 app-android-v2.0.3-41 → "2.0.3", 예전 태그 app-android-v1.0.35 → "1.0.35". */
+        public String version() {
+            String t = release.tag == null ? "" : release.tag;
+            int v = t.lastIndexOf('v');
+            String s = v >= 0 ? t.substring(v + 1) : t;
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+\\.\\d+\\.\\d+)-\\d+").matcher(s);
+            return m.matches() ? m.group(1) : s;
+        }
     }
 
     /**
@@ -37,7 +44,7 @@ public final class AppUpdate {
             if (pick != null) best = new Info(r, pick, b);
         }
         if (best == null || best.build <= current) return null;
-        if (log != null) log.line("새 버전 있음: " + best.version() + " (지금 1.0." + current + ")");
+        if (log != null) log.line("새 버전 있음: " + best.version() + " (지금 빌드 " + current + ")");
         return best;
     }
 
