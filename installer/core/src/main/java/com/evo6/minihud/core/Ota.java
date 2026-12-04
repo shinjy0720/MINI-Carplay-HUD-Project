@@ -112,7 +112,7 @@ public final class Ota {
     public static final String AA_DAEMON = "nbt-aad", AA_PLUGIN_ZIP = "Releases.zip", AA_PF = "pf_aa";
 
     /** 어느 제품의 payload 인지. */
-    public enum Product { HUD, AA, NBT, APP }
+    public enum Product { HUD, AA, NBT, ENTRY, APP }
 
     /** 앱 자체 업데이트 릴리스 태그 접두사(예: app-android-v1.0.57). 설치 payload 목록에서는 빠진다. */
     public static final String APP_TAG_PREFIX = "app-";
@@ -122,6 +122,7 @@ public final class Ota {
      *  - OURS / UPSTREAM      : CarPlay HUD (MINI용 커스텀 / bugfinderx 원본)
      *  - AA_OURS / AA_OFFICIAL: Android Auto (우리 재포장 / Sq00ky NBT-AAD 공식)
      *  - NBT_JJ               : NBT AA/CP — JayJay3071/nbt-android-auto (구형 NBT 용)
+     *  - ENTRY_J43            : EntryNav2 — Jiraiya43/EntryNav2-Android-Auto (…-armhf.tar)
      *  - APP_ANDROID / APP_PC : 이 앱 자체의 업데이트(APK / Windows zip) — 로그인 없이 공개 릴리스에서 받음
      */
     public enum Source {
@@ -130,6 +131,7 @@ public final class Ota {
         AA_OURS(Product.AA, OWNER, REPO, AA_TAG_PREFIX, null, "mini-aa-payload"),
         AA_OFFICIAL(Product.AA, "Sq00ky", "Supra-iDrive6-Android-Auto", null, null, null),
         NBT_JJ(Product.NBT, "JayJay3071", "nbt-android-auto", null, null, null),
+        ENTRY_J43(Product.ENTRY, "Jiraiya43", "EntryNav2-Android-Auto", null, null, null),
         APP_ANDROID(Product.APP, OWNER, REPO, "app-android-v", null, null),
         APP_PC(Product.APP, OWNER, REPO, "app-pc-v", null, null);
         public final Product product;
@@ -203,6 +205,13 @@ public final class Ota {
             String sums = null;
             for (Asset a : assets) if (isSums(a.name)) sums = a.url;
             return new Release(tag, name, null, sums, pre, assets);
+        }
+        if (src != null && src.product == Product.ENTRY) {
+            // 설치 아카이브 entrynav2-android-auto-<버전>-armhf.tar (0.12.0-rc.6 까지는 entry-aad-<버전>-armhf.tar)
+            Asset tar = null;
+            for (Asset a : assets) if (a.name.endsWith("-armhf.tar")) tar = a;
+            if (tar == null) return null;
+            return new Release(tag, name, tar.url, null, pre, assets);
         }
         if (src != null && src.isAaOfficial()) {
             Asset d = null, z = null;

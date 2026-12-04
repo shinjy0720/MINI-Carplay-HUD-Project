@@ -43,6 +43,8 @@ jobs:
             installer/core/src/main/java/com/evo6/minihud/core/NbtPayload.java \
             installer/core/src/main/java/com/evo6/minihud/core/NbtInstallEngine.java \
             installer/core/src/main/java/com/evo6/minihud/core/AppUpdate.java \
+            installer/core/src/main/java/com/evo6/minihud/core/EntryPayload.java \
+            installer/core/src/main/java/com/evo6/minihud/core/EntryInstallEngine.java \
             installer/desktop/src/main/java/com/evo6/minihud/desktop/DesktopNet.java \
             installer/desktop/src/main/java/com/evo6/minihud/desktop/DesktopMain.java
 

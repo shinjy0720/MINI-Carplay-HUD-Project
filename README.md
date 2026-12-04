@@ -56,13 +56,14 @@ SSH/재부팅/UI는 자매 프로젝트(안심주행 패처)의 검증된 코드
 
 ## Android Auto 탭 (NBT-AAD)
 
-앱은 탭 세 개로 나뉩니다. 위쪽 [시작 전 확인]·[연결]은 공통입니다.
+앱은 탭 네 개로 나뉩니다. 위쪽 [시작 전 확인]·[연결]은 공통이고, [연결]에는 고른 탭의 연결 방법이 따로 표시됩니다(EntryNav2 탭은 비밀번호를 따로 기억, 기본 `Entry0?Evo!1`).
 
 | 탭 | 릴리스 소스 | 지금 되는 것 |
 |---|---|---|
 | CarPlay HUD | MINI용 커스텀(`v*` 태그) / bugfinderx 원본 | 목록·다운로드·설치·되돌리기·진단 로그 |
 | Android Auto | MINI용 커스텀(`aa-*` 태그) / [Sq00ky 공식](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/releases) | 목록·미리 받기·설치·재부팅·되돌리기·상태확인 |
 | NBT AA/CP | [JayJay3071/nbt-android-auto](https://github.com/JayJay3071/nbt-android-auto/releases) (구형 NBT 용, NBT Evo 미지원) | 목록·미리 받기·설치·재시작·되돌리기·상태확인 |
+| EntryNav2 | [Jiraiya43/EntryNav2-Android-Auto](https://github.com/Jiraiya43/EntryNav2-Android-Auto/releases) (EntryNav2 용) | 목록·미리 받기·차량 확인·설치·재부팅·되돌리기·상태확인 |
 
 - **공식**: 릴리스 자산 `nbt-aad` + `Releases.zip`(+ `pf_aa`)을 각각 받아 GitHub 가 기록한 SHA-256 으로 검증합니다.
 - **MINI용 커스텀**: `Repack Android Auto (NBT-AAD) -> release` 워크플로가 공식 릴리스를 그대로(재빌드 없이) `mini-aa-payload-<태그>.zip` + `SHA256SUMS.txt` 로 묶어 `aa-<태그>` 릴리스로 발행합니다. Actions 에서 태그를 넣고(비우면 최신 정식) 실행하세요. `aa-` 릴리스는 HUD 탭 목록에 나오지 않습니다.
@@ -85,6 +86,17 @@ JayJay3071/nbt-android-auto — 구형 BMW NBT(2013–2016)용 유선 Android Au
 - **상태확인**: 설치 버전·플러그인·실행 여부·소리·디코더·게이트웨이·NBT/HMI 버전·NBT 시계(2020년 이전이면 경고).
 - NBT Evo(`hu-jacinto`/`hu-omap`)에 연결되면 아무것도 쓰지 않고 멈춥니다. 실차(구형 NBT) 검증 전입니다.
 - 크레딧: NBT-AAD (c) 2026 nanaisu · nbt_decoder / nbt_carplay / nbt_reset Copyright (c) 2026 Valentin Radu — 바이너리 릴리스는 PolyForm Noncommercial 1.0.0, 소스 https://github.com/JayJay3071/nbt-android-auto
+
+## EntryNav2 탭
+
+Jiraiya43/EntryNav2-Android-Auto — BMW/MINI EntryNav2(EntryEVO, 리눅스)용 무선·유선 Android Auto. 개발자 설치 안내
+`docs/INSTALLATION.md` 의 명령을 `EntryInstallEngine` 이 순서대로 실행합니다.
+
+- **받기**: 릴리스의 `entrynav2-android-auto-<버전>-armhf.tar` 를 GitHub SHA-256(없으면 `.sha256` 자산)으로 검증하고, 안의 파일을 `MD5SUMS` 로 검증. 설치 파일 경로는 `/opt/aa`, `/opt/hmi/data/ro/Plugins/EntryAad` 안만 허용.
+- **차량 확인**(아무것도 안 바꿈): tar 를 `/tmp` 에 올려 md5 확인 → 풀기 → `md5sum -c` → 남은 공간 16 MB → 로더로 라이브러리·함수 확인 → `aa-supervisor --compat`. `@block` 이 있으면 설치하지 않음(alps/uuid/spp 의 "wireless only" 는 USB 모드만 가능하다고 경고하고 진행).
+- **설치**: Android Auto 가 실행 중이면 멈춤 요청 → `mount -o remount,rw /` → 두 폴더 비우고 복사·chmod·`.installed-by-entryaad` → `sync` → 읽기 전용 → `md5sum -c` 로 다시 확인. 그다음 **재부팅**(`reboot`).
+- **되돌리기**: 안내의 Uninstalling 그대로(두 폴더 + `/var/local/data/AA`). `.installed-by-entryaad` 표시가 없으면 건드리지 않습니다.
+- 연결: 유선 ENET 기본 `169.254.1.0`(자동 탐색이 먼저 시도), 비밀번호 기본 `Entry0?Evo!1`. NBT·NBT Evo(QNX)에 연결되면 멈춥니다. 실차 검증 전.
 
 ## 앱 자동 업데이트
 

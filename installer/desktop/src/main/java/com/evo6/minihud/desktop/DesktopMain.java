@@ -2,6 +2,8 @@ package com.evo6.minihud.desktop;
 
 import com.evo6.minihud.core.AaInstallEngine;
 import com.evo6.minihud.core.AaPayload;
+import com.evo6.minihud.core.EntryInstallEngine;
+import com.evo6.minihud.core.EntryPayload;
 import com.evo6.minihud.core.HuShell;
 import com.evo6.minihud.core.NbtInstallEngine;
 import com.evo6.minihud.core.NbtPayload;
@@ -34,6 +36,17 @@ public class DesktopMain {
     private volatile boolean connected;
 
     private static final String DEFAULT_PASS = "ts&SK412";   // 헤드유닛 기본 SSH 비밀번호
+    private static final String ENTRY_PASS = "Entry0?Evo!1"; // EntryNav2 기본 SSH 비밀번호
+    private static final int KIND_EVO = 0, KIND_NBT = 1, KIND_ENTRY = 2;
+    private static final int TAB_HUD = 0, TAB_AA = 1, TAB_NBT = 2, TAB_ENTRY = 3;
+    private static final String ENTRY_DEFAULT_IP = "169.254.1.0";
+    private volatile int curTab = -1;
+    private JLabel connHelp;
+
+    // --- EntryNav2 탭 ---
+    private JComboBox<String> entryReleaseCombo;
+    private JButton btnEntryLoad, btnEntryPrefetch, btnEntryCheck, btnEntryInstall, btnEntryReboot, btnEntryUninstall, btnEntryStatus;
+    private volatile List<Ota.Release> entryReleases = new ArrayList<>();
     private JTextField ipField, portField;
     private boolean wasAlive;  // 직전 확인 때 접속돼 있었는지(끊김 순간에 IP 칸 비우기, EDT 에서만 사용)
     private JPasswordField passField;
@@ -146,7 +159,9 @@ public class DesktopMain {
         passRow.add(passField);
         passRow.add(Box.createHorizontalGlue());
         root.add(passRow);
-        root.add(sub("아이디는 root 로 자동 접속됩니다. 비밀번호는 한 번 넣으면 기억되어 다음부터 자동으로 들어갑니다."));
+        connHelp = sub("");   // 탭마다 연결 방법(applyTab)
+        connHelp.setForeground(TEXT);
+        root.add(connHelp);
         JPanel connRow = row();
         btnConnect = button("연결 / 상태확인", ACCENT, e -> onConnectStatus());
         connRow.add(btnConnect);
@@ -209,19 +224,18 @@ public class DesktopMain {
         buildAaPane(aa);
         JPanel nbt = pane();
         buildNbtPane(nbt);
+        JPanel entry = pane();
+        buildEntryPane(entry);
         root = outer;
         tabs = new JTabbedPane();
         tabs.addTab("CarPlay HUD", hud);
         tabs.addTab("Android Auto", aa);
         tabs.addTab("NBT AA/CP", nbt);
+        tabs.addTab("EntryNav2", entry);
         tabs.setAlignmentX(Component.LEFT_ALIGNMENT);
         tabs.setBackground(CARD);
         tabs.setForeground(Color.BLACK);
-        tabs.addChangeListener(e -> {
-            int ti = tabs.getSelectedIndex();
-            subLabel.setText(subHtml(ti == 1 ? SUB_AA : ti == 2 ? SUB_NBT : SUB_HUD));
-            java.util.prefs.Preferences.userRoot().node("minihud-installer").putInt("tab", ti);
-        });
+        tabs.addChangeListener(e -> applyTab(tabs.getSelectedIndex()));
         root.add(Box.createVerticalStrut(10));
         root.add(tabs);
 
@@ -261,7 +275,8 @@ public class DesktopMain {
         loadPrefs();
         checkAppUpdate(false);
         int savedTab = java.util.prefs.Preferences.userRoot().node("minihud-installer").getInt("tab", 0);
-        tabs.setSelectedIndex(savedTab >= 0 && savedTab <= 2 ? savedTab : 0);
+        tabs.setSelectedIndex(savedTab >= 0 && savedTab <= 3 ? savedTab : 0);
+        applyTab(tabs.getSelectedIndex());
         log("준비됨. 연결 방식(유선/무선)을 고르고 '연결 / 상태확인'을 누르세요. IP는 비워두면 자동으로 찾습니다(유선=고정 IP, 무선=스캔).");
         refresh();
     }
@@ -381,6 +396,138 @@ public class DesktopMain {
     private static final String SUB_AA = "NBT Evo 에서 Android Auto 를 쓰게 해주는 NBT-AAD 를 설치합니다. 길안내는 계기판·HUD 에도 표시됩니다. MINI 전용 · iDrive6.";
 
     // ------------------------------------------------------------------ NBT AA/CP 탭 (JayJay3071, 구형 NBT)
+
+    private static final String SUB_ENTRY = "BMW/MINI EntryNav2(EntryEVO) 헤드유닛에 무선·유선 Android Auto(Jiraiya43)를 설치합니다. NBT·NBT Evo 미지원.";
+    private static final String CONN_EVO = "연결 방법 (NBT Evo · iDrive6): 유선 ENET 케이블(고정 IP 169.254.199.99) 또는 무선 Wi-Fi OBD. "
+            + "아이디는 root 로 자동 접속되고, 비밀번호는 한 번 넣으면 기억됩니다(기본 ts&amp;SK412). IP는 비워두면 자동으로 찾습니다.";
+    private static final String CONN_NBT = "연결 방법 (구형 NBT): 유선 ENET 케이블 권장(기본 169.254.199.99) 또는 무선 Wi-Fi OBD. "
+            + "아이디는 root 로 자동 접속되고, 비밀번호는 한 번 넣으면 기억됩니다. IP는 비워두면 자동으로 찾습니다. SSH 가 먼저 열려 있어야 합니다.";
+    private static final String CONN_ENTRY = "연결 방법 (EntryNav2): 유선 ENET 케이블(기본 169.254.1.0) 또는 무선 Wi-Fi OBD. "
+            + "아이디는 root 로 자동 접속되고, 비밀번호는 EntryNav2 기본값(Entry0?Evo!1)이 자동으로 들어갑니다(다르면 고쳐 넣으면 기억됨). "
+            + "IP는 비워두면 자동으로 찾습니다. SSH 가 먼저 열려 있어야 합니다.";
+
+    /** 탭 바뀜: 설명·연결 방법·비밀번호(EntryNav2 는 따로 기억). */
+    private void applyTab(int ti) {
+        java.util.prefs.Preferences p = java.util.prefs.Preferences.userRoot().node("minihud-installer");
+        boolean wasEntry = curTab == TAB_ENTRY, isEntry = ti == TAB_ENTRY;
+        if (curTab < 0 || wasEntry != isEntry) {
+            if (curTab >= 0) p.put(wasEntry ? "pass_entry" : "pass", new String(passField.getPassword()));
+            passField.setText(isEntry ? p.get("pass_entry", ENTRY_PASS) : p.get("pass", DEFAULT_PASS));
+        }
+        curTab = ti;
+        subLabel.setText(subHtml(ti == TAB_AA ? SUB_AA : ti == TAB_NBT ? SUB_NBT : ti == TAB_ENTRY ? SUB_ENTRY : SUB_HUD));
+        connHelp.setText(subHtml(ti == TAB_NBT ? CONN_NBT : ti == TAB_ENTRY ? CONN_ENTRY : CONN_EVO));
+        p.putInt("tab", ti);
+    }
+
+    // ------------------------------------------------------------------ EntryNav2 탭 (Jiraiya43)
+
+    private void buildEntryPane(JPanel root) {
+        root.add(section("EntryNav2 Android Auto 버전 (Jiraiya43)"));
+        root.add(sub("'릴리스 불러오기'로 버전 목록을 받고 버전을 고르세요. 맨 위가 최신이고, [프리릴리스]는 시험판입니다. 설치는 그 버전의 entrynav2-android-auto-…-armhf.tar 를 씁니다."));
+        JPanel relRow = row();
+        entryReleaseCombo = new JComboBox<>(new String[]{"(릴리스 불러오기를 누르세요)"});
+        entryReleaseCombo.setMaximumSize(new Dimension(420, 30));
+        entryReleaseCombo.setPreferredSize(new Dimension(420, 28));
+        btnEntryLoad = button("릴리스 불러오기", CARD, e -> onEntryLoadReleases());
+        btnEntryPrefetch = button("미리 받기(캐시)", CARD, e -> onEntryPrefetch());
+        relRow.add(entryReleaseCombo);
+        relRow.add(Box.createHorizontalStrut(8));
+        relRow.add(btnEntryLoad);
+        relRow.add(Box.createHorizontalStrut(6));
+        relRow.add(btnEntryPrefetch);
+        relRow.add(Box.createHorizontalGlue());
+        root.add(relRow);
+        root.add(sub("인터넷 될 때 미리 받아두면 차에서 인터넷 없이도 설치됩니다. 아카이브는 SHA-256, 안의 파일은 MD5SUMS 로 검증합니다."));
+
+        root.add(section("동작"));
+        JPanel actions = row();
+        btnEntryCheck = button("차량 확인", CARD, e -> onEntryCheck());
+        btnEntryInstall = button("EntryNav2 설치", OK, e -> onEntryInstall());
+        btnEntryReboot = button("재부팅", ACCENT, e -> onEntryReboot());
+        btnEntryUninstall = button("되돌리기", WARN, e -> onEntryUninstall());
+        btnEntryStatus = button("상태확인", CARD, e -> onEntryStatus());
+        actions.add(btnEntryCheck); actions.add(btnEntryInstall); actions.add(btnEntryReboot);
+        actions.add(btnEntryUninstall); actions.add(btnEntryStatus);
+        actions.add(Box.createHorizontalGlue());
+        root.add(actions);
+        root.add(sub("설치는 먼저 차량 확인(라이브러리·함수 확인, aa-supervisor --compat)을 하고, 막히는 항목(@block)이 있으면 아무것도 바꾸지 않고 멈춥니다. "
+                + "설치 후 '재부팅'을 해야 Media → Android Auto 메뉴가 나타납니다. 이미 설치돼 있으면 iDrive 에서 'Stop Android Auto' 를 먼저 누르세요."));
+        root.add(section("알아둘 것"));
+        root.add(sub("· BMW/MINI EntryNav2(EntryEVO) 전용(1280×480, 800×480, 1440×540 화면). NBT·NBT Evo 에는 설치하지 않습니다(연결하면 확인 후 중단)."));
+        root.add(sub("· 개발자 설치 안내(docs/INSTALLATION.md)의 명령을 그대로 실행합니다. 건드리는 곳은 /opt/aa 와 /opt/hmi/data/ro/Plugins/EntryAad 두 폴더뿐이고, 제거하면 두 폴더와 설정(/var/local/data/AA)을 지웁니다."));
+        root.add(sub("· 처음 쓸 때: Media → Android Auto → Start Android Auto, 폰을 블루투스로 연결하고 폰에서 차를 허용. 한 번 설치한 뒤에는 USB 메모리로도 업데이트할 수 있습니다."));
+        root.add(sub("· 시험 단계(1.0 이전). github.com/Jiraiya43/EntryNav2-Android-Auto 를 꼭 읽으세요. 라이선스: PolyForm Noncommercial 1.0.0 (무료·판매 금지)."));
+    }
+
+    private void onEntryLoadReleases() {
+        if (busy) return;
+        bg("EntryNav2 릴리스", () -> {
+            log("· EntryNav2 릴리스 (Jiraiya43/EntryNav2-Android-Auto)");
+            List<Ota.Release> rs = Ota.listReleases(Ota.Source.ENTRY_J43, this::log);
+            this.entryReleases = rs;
+            SwingUtilities.invokeLater(() -> {
+                entryReleaseCombo.removeAllItems();
+                if (rs.isEmpty()) entryReleaseCombo.addItem("(릴리스 없음)");
+                else for (int i = 0; i < rs.size(); i++) entryReleaseCombo.addItem(rs.get(i).label() + (i == 0 ? "  (최신)" : ""));
+            });
+        });
+    }
+
+    private EntryPayload ensureEntryPayload() throws Exception {
+        List<Ota.Release> rs = entryReleases;
+        int idx = entryReleaseCombo != null ? entryReleaseCombo.getSelectedIndex() : -1;
+        Ota.Release r;
+        if (rs != null && idx >= 0 && idx < rs.size()) { r = rs.get(idx); log("· 선택한 릴리스: " + r.tag); }
+        else { log("· 선택된 릴리스가 없어 최신 릴리스를 받습니다."); r = Ota.fetchLatest(Ota.Source.ENTRY_J43, this::log); }
+        return EntryPayload.ensure(r, new File(System.getProperty("user.home"), ".minihud/cache"), this::log);
+    }
+
+    private void onEntryPrefetch() {
+        if (busy) return;
+        bg("EntryNav2 미리받기", () -> {
+            ensureEntryPayload();
+            log("· 미리 받기 완료 — 이제 인터넷 없이도 설치할 수 있습니다.");
+        });
+    }
+
+    private interface EntryJob { void run(EntryInstallEngine e) throws Exception; }
+
+    private void entryTask(String what, boolean needPayloadFirst, EntryJob job) {
+        if (busy) return;
+        String typed = ipField.getText().trim();
+        String pw = new String(passField.getPassword());
+        int port = port();
+        bg(what, () -> {
+            if (needPayloadFirst) ensureEntryPayload();
+            String ip = resolveIp(typed, port, pw, KIND_ENTRY);
+            connect(ip, port, pw);
+            job.run(new EntryInstallEngine(hu, this::log));
+        });
+    }
+
+    private void onEntryCheck() {
+        entryTask("EntryNav2 차량 확인", true, e -> {
+            EntryInstallEngine.Check c = e.check(ensureEntryPayload());
+            log(c.ok ? "· 이 차에 설치할 수 있습니다." : "· 이 차에는 설치하면 안 됩니다.");
+        });
+    }
+
+    private void onEntryInstall() {
+        if (!ck1.isSelected() || !ck2.isSelected()) { log("· 시작 전 확인 두 항목에 모두 체크하세요."); return; }
+        entryTask("EntryNav2 설치", true, e -> e.install(ensureEntryPayload()));
+    }
+
+    private void onEntryReboot() { entryTask("EntryNav2 재부팅", false, e -> e.reboot()); }
+
+    private void onEntryUninstall() { entryTask("EntryNav2 되돌리기", false, e -> e.uninstall()); }
+
+    private void onEntryStatus() {
+        entryTask("EntryNav2 상태", false, e -> {
+            log("· EntryNav2 상태:");
+            for (String ln : e.status().split("\n")) if (!ln.isEmpty()) log("  │ " + ln);
+        });
+    }
 
     private static final String SUB_NBT = "구형 BMW NBT(2013–2016)에 유선 Android Auto · CarPlay(JayJay3071)를 설치합니다. NBT Evo 미지원.";
 
@@ -681,6 +828,8 @@ public class DesktopMain {
 
     private void onConnectStatus() {
         if (busy) return;
+        if (curTab == TAB_ENTRY) { onEntryStatus(); return; }
+        if (curTab == TAB_NBT) { onNbtStatus(); return; }
         String typed = ipField.getText().trim();
         String pw = new String(passField.getPassword());
         bg("연결", () -> {
@@ -829,26 +978,32 @@ public class DesktopMain {
 
     /** nbt=true: 구형 NBT 도 찾는다(uname -s 가 QNX 면 헤드유닛으로 봄). */
     private String resolveIp(String typed, int port, String pw, boolean nbt) throws Exception {
+        return resolveIp(typed, port, pw, nbt ? KIND_NBT : KIND_EVO);
+    }
+
+    private String resolveIp(String typed, int port, String pw, int kind) throws Exception {
         if (!typed.isEmpty()) {
             // 저장된 IP 가 이번엔 응답 없으면(어댑터가 IP 를 새로 배정 등) 자동 탐색으로 넘어간다.
             try (java.net.Socket s = DesktopNet.open(typed, port, 3000)) { return typed; }
             catch (java.io.IOException e) { log("· " + typed + " 응답 없음(" + e.getMessage() + ") → 자동 탐색으로 다시 찾습니다."); }
         }
         log("· 헤드유닛 IP 자동 탐색…");
-        String ip = autoFindIp(port, pw, nbt);
+        String ip = autoFindIp(port, pw, kind);
         SwingUtilities.invokeLater(() -> ipField.setText(ip));
         log("· 헤드유닛 찾음: " + ip);
         return ip;
     }
 
     /** SSH 열린 기기 중 '진짜 헤드유닛'(uname=hu-*)만 고른다(패처와 동일). 공유기/어댑터는 건너뜀. */
-    private String autoFindIp(int port, String pw, boolean nbt) throws Exception {
-        if (mode() == DesktopNet.MODE_WIRED && verifyHu(DesktopNet.HU_LINK_LOCAL_PREFIX + "99", port, pw, nbt))
+    private String autoFindIp(int port, String pw, int kind) throws Exception {
+        if (kind == KIND_ENTRY && verifyHu(ENTRY_DEFAULT_IP, port, pw, kind)) return ENTRY_DEFAULT_IP;
+        if (mode() == DesktopNet.MODE_WIRED && kind != KIND_ENTRY && verifyHu(DesktopNet.HU_LINK_LOCAL_PREFIX + "99", port, pw, kind))
             return DesktopNet.HU_LINK_LOCAL_PREFIX + "99";
         java.util.List<String> own = DesktopNet.localIPv4(mode());
         java.util.LinkedHashSet<String> prefSet = new java.util.LinkedHashSet<>();
         for (String ip : own) { String p = DesktopNet.prefixOf(ip); if (p != null) prefSet.add(p); }
         prefSet.add(DesktopNet.HU_LINK_LOCAL_PREFIX);
+        if (kind == KIND_ENTRY) prefSet.add("169.254.1.");
         java.util.List<String> pref = new java.util.ArrayList<>(prefSet);
         log("· 스캔 중… (" + pref.size() + "개 대역, 몇 초~십여 초)");
         java.util.LinkedHashMap<String, String> res = DesktopNet.scan(pref, own, port, 800);
@@ -856,7 +1011,7 @@ public class DesktopMain {
             throw new Exception("SSH(22) 열린 기기를 찾지 못했습니다. 차량 네트워크 연결을 확인하거나 IP를 직접 입력하세요.");
         log("· 헤드유닛 확인 중…");
         for (String h : res.keySet()) {
-            if (verifyHu(h, port, pw, nbt)) return h;
+            if (verifyHu(h, port, pw, kind)) return h;
             log("·   " + h + " 는 헤드유닛이 아님(건너뜀)");
         }
         throw new Exception("SSH 열린 기기는 찾았지만(예: 공유기 " + res.keySet().iterator().next()
@@ -864,11 +1019,15 @@ public class DesktopMain {
     }
 
     /** 접속해 uname 이 hu-* 면 헤드유닛으로 판정. */
-    private boolean verifyHu(String ip, int port, String pw, boolean nbt) {
+    private boolean verifyHu(String ip, int port, String pw, int kind) {
         HuShell t = null;
         try {
             t = HuShell.connect(ip, port, "root", pw == null ? "" : pw, DesktopNet.jsch(8000), 8000);
-            if (nbt) return t.exec("uname -s").text().startsWith("QNX");
+            if (kind == KIND_NBT) return t.exec("uname -s").text().startsWith("QNX");
+            if (kind == KIND_ENTRY) {
+                String r = t.exec("uname -s; test -d /opt/hmi && test -f /etc/version && echo @entry").text();
+                return r.startsWith("Linux") && r.contains("@entry");
+            }
             return t.exec("uname -n").text().startsWith("hu");
         } catch (Exception e) {
             return false;
@@ -891,7 +1050,7 @@ public class DesktopMain {
     private void savePrefs(int mode, String pass) {
         java.util.prefs.Preferences p = java.util.prefs.Preferences.userRoot().node("minihud-installer");
         p.remove("ip");
-        p.put("pass", pass == null ? "" : pass);
+        p.put(curTab == TAB_ENTRY ? "pass_entry" : "pass", pass == null ? "" : pass);
         p.putInt("mode", mode);
     }
 
@@ -923,9 +1082,11 @@ public class DesktopMain {
             btnInstall.setEnabled(ready);
             btnAaInstall.setEnabled(ready);
             btnNbtInstall.setEnabled(ready);
+            btnEntryInstall.setEnabled(ready);
             for (JButton b : new JButton[]{btnConnect, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch, btnLogOn, btnLogGetOem, btnLogGetCp,
                     btnAaLoad, btnAaDownload, btnAaReboot, btnAaUninstall, btnAaStatus, btnNbtLoad,
-                    btnNbtPrefetch, btnNbtGwSearch, btnNbtRestart, btnNbtUninstall, btnNbtStatus, btnUpdate}) b.setEnabled(!busy);
+                    btnNbtPrefetch, btnNbtGwSearch, btnNbtRestart, btnNbtUninstall, btnNbtStatus, btnUpdate,
+                    btnEntryLoad, btnEntryPrefetch, btnEntryCheck, btnEntryReboot, btnEntryUninstall, btnEntryStatus}) b.setEnabled(!busy);
         });
     }
 
