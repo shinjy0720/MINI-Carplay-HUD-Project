@@ -62,7 +62,7 @@ SSH/재부팅/UI는 자매 프로젝트(안심주행 패처)의 검증된 코드
 |---|---|---|
 | CarPlay HUD | MINI용 커스텀(`v*` 태그) / bugfinderx 원본 | 목록·다운로드·설치·되돌리기·진단 로그 |
 | Android Auto | MINI용 커스텀(`aa-*` 태그) / [Sq00ky 공식](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/releases) | 목록·미리 받기·설치·재부팅·되돌리기·상태확인 |
-| NBT AA/CP | [JayJay3071/nbt-android-auto](https://github.com/JayJay3071/nbt-android-auto/releases) (구형 NBT 용, NBT Evo 미지원) | 목록·파일 골라 다운로드 폴더에 저장(설치는 개발자 설치 프로그램) |
+| NBT AA/CP | [JayJay3071/nbt-android-auto](https://github.com/JayJay3071/nbt-android-auto/releases) (구형 NBT 용, NBT Evo 미지원) | 목록·미리 받기·설치·재시작·되돌리기·상태확인·파일 저장 |
 
 - **공식**: 릴리스 자산 `nbt-aad` + `Releases.zip`(+ `pf_aa`)을 각각 받아 GitHub 가 기록한 SHA-256 으로 검증합니다.
 - **MINI용 커스텀**: `Repack Android Auto (NBT-AAD) -> release` 워크플로가 공식 릴리스를 그대로(재빌드 없이) `mini-aa-payload-<태그>.zip` + `SHA256SUMS.txt` 로 묶어 `aa-<태그>` 릴리스로 발행합니다. Actions 에서 태그를 넣고(비우면 최신 정식) 실행하세요. `aa-` 릴리스는 HUD 탭 목록에 나오지 않습니다.
@@ -73,6 +73,18 @@ SSH/재부팅/UI는 자매 프로젝트(안심주행 패처)의 검증된 코드
 - **되돌리기(제거)**: 방화벽 규칙을 먼저 원래대로(`nbt-aad --pf-uninstall`, 옛 버전은 `pf_aa --uninstall`) → 플러그인·`/opt/aa`·`/var/opt/aa` 삭제. 규칙을 되돌릴 수 없으면 아무것도 지우지 않고 멈춥니다.
 - **상태확인**: 설치 여부·버전·플러그인 개수·실행 여부·마지막 실행 Build.
 - 실차 검증 전입니다. NBT-AAD 는 PolyForm Noncommercial 1.0.0 — 무료 배포만 가능.
+
+## NBT AA/CP 탭 (구형 NBT)
+
+JayJay3071/nbt-android-auto — 구형 BMW NBT(2013–2016)용 유선 Android Auto · CarPlay. 개발자 설치 프로그램
+`installer/nbt_aa_installer.py`(2026.11.28)와 같은 동작을 `NbtInstallEngine` 으로 옮겼습니다.
+
+- **설치**: 선택한 릴리스의 Python 패키지(`…Python….zip`)를 받아 `payload/manifest.json` 대로 설치. 모든 파일을 manifest 의 SHA-256 으로 검증하고, 대상 경로는 `/var/opt/hmi/data/rw/NbtAndroidAutoRT` · `/var/opt/hmi/data/rw/Plugins/NbtAndroidAuto` 두 폴더 안만 허용합니다. 각 파일은 `.tmp` 로 쓰고 다시 읽어 비교한 뒤 제자리로 옮기며, 플러그인 `.manifest` 가 맨 마지막입니다. `vid.dpi` 기본값, 소리 켜기(`iap.off` 삭제), 첫 설치 때 하드웨어 디코더(`decoder.hw`), 게이트웨이 주소 저장, `VERSION`.
+- **재시작**: 설치된 `nbt_reset` 으로 차량 게이트웨이(ZGW)를 거쳐 진단 리셋. `/sbin/shutdown` 은 절대 쓰지 않습니다(부팅 잠김 — 개발자 경고). 게이트웨이는 입력값 → 저장값 → HSFZ 브로드캐스트(UDP 6811) 검색 순.
+- **되돌리기**: 서비스·보조 프로그램 종료 후 위 두 폴더만 삭제.
+- **상태확인**: 설치 버전·플러그인·실행 여부·소리·디코더·게이트웨이·NBT/HMI 버전·NBT 시계(2020년 이전이면 경고).
+- NBT Evo(`hu-jacinto`/`hu-omap`)에 연결되면 아무것도 쓰지 않고 멈춥니다. 실차(구형 NBT) 검증 전입니다.
+- 크레딧: NBT-AAD (c) 2026 nanaisu · nbt_decoder / nbt_carplay / nbt_reset Copyright (c) 2026 Valentin Radu — 바이너리 릴리스는 PolyForm Noncommercial 1.0.0, 소스 https://github.com/JayJay3071/nbt-android-auto
 
 ## 라이선스 / 크레딧
 

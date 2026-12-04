@@ -3,6 +3,8 @@ package com.evo6.minihud.desktop;
 import com.evo6.minihud.core.AaInstallEngine;
 import com.evo6.minihud.core.AaPayload;
 import com.evo6.minihud.core.HuShell;
+import com.evo6.minihud.core.NbtInstallEngine;
+import com.evo6.minihud.core.NbtPayload;
 import com.evo6.minihud.core.InstallEngine;
 import com.evo6.minihud.core.Ota;
 
@@ -51,7 +53,8 @@ public class DesktopMain {
 
     // --- NBT AA/CP 탭 ---
     private JComboBox<String> nbtReleaseCombo, nbtAssetCombo;
-    private JButton btnNbtLoad, btnNbtDownload;
+    private JButton btnNbtLoad, btnNbtPrefetch, btnNbtDownload, btnNbtGwSearch, btnNbtInstall, btnNbtRestart, btnNbtUninstall, btnNbtStatus;
+    private JTextField nbtGatewayField;
     private volatile List<Ota.Release> nbtReleases = new ArrayList<>();
     private JTabbedPane tabs;
     private volatile HuShell hu;
@@ -251,41 +254,70 @@ public class DesktopMain {
     private static final String SUB_HUD = "CarPlay 길안내를 계기판·HUD에 표시하는 플러그인을 설치합니다. MINI 전용 · iDrive5/6, 아날로그/디지털 계기판 공용.";
     private static final String SUB_AA = "NBT Evo 에서 Android Auto 를 쓰게 해주는 NBT-AAD 를 설치합니다. 길안내는 계기판·HUD 에도 표시됩니다. MINI 전용 · iDrive6.";
 
-    // ------------------------------------------------------------------ NBT AA/CP 탭 (JayJay3071, 받기만)
+    // ------------------------------------------------------------------ NBT AA/CP 탭 (JayJay3071, 구형 NBT)
 
-    private static final String SUB_NBT = "구형 BMW NBT(2013–2016)용 유선 Android Auto · CarPlay(JayJay3071) 릴리스를 보고 받습니다. NBT Evo 미지원 · 설치는 개발자 설치 프로그램으로.";
+    private static final String SUB_NBT = "구형 BMW NBT(2013–2016)에 유선 Android Auto · CarPlay(JayJay3071)를 설치합니다. NBT Evo 미지원.";
 
     private void buildNbtPane(JPanel root) {
-        root.add(section("NBT AA/CP 릴리스 (JayJay3071)"));
-        root.add(sub("'릴리스 불러오기'로 버전 목록을 받고, 버전과 파일을 골라 '다운로드 폴더에 저장'을 누르세요. 맨 위가 최신이고, [프리릴리스]는 시험판입니다."));
+        root.add(section("NBT AA/CP 버전 (JayJay3071)"));
+        root.add(sub("'릴리스 불러오기'로 버전 목록을 받고 버전을 고르세요. 맨 위가 최신이고, [프리릴리스]는 시험판입니다. 설치는 그 버전의 Python 패키지(…Python….zip)를 씁니다."));
         JPanel relRow = row();
         nbtReleaseCombo = new JComboBox<>(new String[]{"(릴리스 불러오기를 누르세요)"});
         nbtReleaseCombo.setMaximumSize(new Dimension(420, 30));
         nbtReleaseCombo.setPreferredSize(new Dimension(420, 28));
         nbtReleaseCombo.addActionListener(e -> showNbtAssets(nbtReleaseCombo.getSelectedIndex()));
         btnNbtLoad = button("릴리스 불러오기", CARD, e -> onNbtLoadReleases());
+        btnNbtPrefetch = button("미리 받기(캐시)", CARD, e -> onNbtPrefetch());
         relRow.add(nbtReleaseCombo);
         relRow.add(Box.createHorizontalStrut(8));
         relRow.add(btnNbtLoad);
+        relRow.add(Box.createHorizontalStrut(6));
+        relRow.add(btnNbtPrefetch);
         relRow.add(Box.createHorizontalGlue());
         root.add(relRow);
+
+        root.add(section("게이트웨이 (NBT 재시작용)"));
+        root.add(sub("NBT 재시작은 차량 게이트웨이(ZGW)를 거쳐 보냅니다. 비워두면 설치·재시작 때 자동으로 찾습니다(유선 ENET). 못 찾으면 ISTA·E-Sys 등에 나오는 주소를 넣으세요."));
+        JPanel gwRow = row();
+        nbtGatewayField = new JTextField(java.util.prefs.Preferences.userRoot().node("minihud-installer").get("nbt_gateway", ""), 16);
+        nbtGatewayField.setMaximumSize(new Dimension(200, 28));
+        btnNbtGwSearch = button("찾기", CARD, e -> onNbtGatewaySearch());
+        gwRow.add(nbtGatewayField);
+        gwRow.add(Box.createHorizontalStrut(8));
+        gwRow.add(btnNbtGwSearch);
+        gwRow.add(Box.createHorizontalGlue());
+        root.add(gwRow);
+
+        root.add(section("동작"));
+        JPanel actions = row();
+        btnNbtInstall = button("NBT 설치", OK, e -> onNbtInstall());
+        btnNbtRestart = button("NBT 재시작", ACCENT, e -> onNbtRestart());
+        btnNbtUninstall = button("되돌리기", WARN, e -> onNbtUninstall());
+        btnNbtStatus = button("상태확인", CARD, e -> onNbtStatus());
+        actions.add(btnNbtInstall); actions.add(btnNbtRestart); actions.add(btnNbtUninstall); actions.add(btnNbtStatus);
+        actions.add(Box.createHorizontalGlue());
+        root.add(actions);
+        root.add(sub("설치 후 'NBT 재시작'을 해야 Multimedia → Android Auto / CarPlay 메뉴가 나타납니다. 재시작은 설치된 패키지의 nbt_reset 으로 게이트웨이를 거쳐 보냅니다(헤드유닛을 끄는 명령은 절대 쓰지 않음 — 부팅이 잠길 수 있음)."));
+
+        root.add(section("파일 받기"));
         JPanel assetRow = row();
         nbtAssetCombo = new JComboBox<>(new String[]{"(파일)"});
         nbtAssetCombo.setMaximumSize(new Dimension(420, 30));
         nbtAssetCombo.setPreferredSize(new Dimension(420, 28));
-        btnNbtDownload = button("다운로드 폴더에 저장", OK, e -> onNbtDownload());
+        btnNbtDownload = button("다운로드 폴더에 저장", CARD, e -> onNbtDownload());
         assetRow.add(nbtAssetCombo);
         assetRow.add(Box.createHorizontalStrut(8));
         assetRow.add(btnNbtDownload);
         assetRow.add(Box.createHorizontalGlue());
         root.add(assetRow);
-        root.add(sub("GitHub 가 기록한 SHA-256(없으면 릴리스의 SHA256SUMS.txt)으로 검증한 뒤 '다운로드' 폴더에 저장합니다."));
 
         root.add(section("알아둘 것"));
-        root.add(sub("· 구형 BMW NBT(2013–2016, CIC 다음 세대) 용 유선 Android Auto · 유선 CarPlay 입니다. NBT Evo 는 지원하지 않습니다(개발자 안내) — MINI 의 NBT Evo 에는 앞의 두 탭을 쓰세요."));
-        root.add(sub("· 설치는 이 앱이 아니라 개발자의 설치 프로그램으로 합니다: Windows 는 NBT-AndroidAuto-Installer…exe, 그 외는 Python 패키지(…Python…zip). 헤드유닛 SSH root 접속이 필요합니다."));
-        root.add(sub("· 시험 단계(프리릴리스)이며 개발자 차량 몇 대에서만 확인됐습니다. 설치 방법·주의 사항은 github.com/JayJay3071/nbt-android-auto 를 꼭 읽으세요."));
-        root.add(sub("· 라이선스: 바이너리 릴리스는 PolyForm Noncommercial 1.0.0 (무료·판매 금지)."));
+        root.add(sub("· 구형 BMW NBT(2013–2016, CIC 다음 세대) 용 유선 Android Auto · 유선 CarPlay 입니다. NBT Evo 에는 설치하지 않습니다(연결하면 확인 후 중단) — MINI 의 NBT Evo 에는 앞의 두 탭을 쓰세요."));
+        root.add(sub("· 헤드유닛 SSH root 접속이 먼저 열려 있어야 합니다(개발자 안내: FeatureInstaller). 기본 주소 169.254.199.99, 유선 ENET 연결 권장."));
+        root.add(sub("· 개발자 설치 프로그램(nbt_aa_installer.py)과 같은 파일을 같은 방법으로 씁니다. 건드리는 곳은 /var/opt/hmi/data/rw 의 NbtAndroidAutoRT · Plugins/NbtAndroidAuto 두 폴더뿐이고, 제거하면 그 둘만 지웁니다."));
+        root.add(sub("· 소리는 폰을 블루투스로도 연결해야 나옵니다(아이폰은 차에서 '오디오'만 켜기). NBT 시계가 틀리면 Android Auto 연결이 끊깁니다."));
+        root.add(sub("· 시험 단계(프리릴리스)이며 개발자 차량 몇 대에서만 확인됐습니다. github.com/JayJay3071/nbt-android-auto 를 꼭 읽으세요."));
+        root.add(sub("· 크레딧: Android Auto 코어 NBT-AAD (c) 2026 nanaisu · 선명한 화면/하드웨어 디코딩(nbt_decoder), CarPlay(nbt_carplay), 헤드유닛 리셋(nbt_reset) Copyright (c) 2026 Valentin Radu &lt;valentin.radu@valinet.ro&gt; · 소스: https://github.com/JayJay3071/nbt-android-auto · 바이너리 릴리스는 PolyForm Noncommercial 1.0.0 (무료·판매 금지). 권한 전문은 설치 때 진행 로그에 표시됩니다."));
     }
 
     private void showNbtAssets(int pos) {
@@ -310,6 +342,92 @@ public class DesktopMain {
                 else for (int i = 0; i < rs.size(); i++) nbtReleaseCombo.addItem(rs.get(i).label() + (i == 0 ? "  (최신)" : ""));
                 showNbtAssets(rs.isEmpty() ? -1 : 0);
             });
+        });
+    }
+
+    private NbtPayload ensureNbtPayload() throws Exception {
+        List<Ota.Release> rs = nbtReleases;
+        int idx = nbtReleaseCombo != null ? nbtReleaseCombo.getSelectedIndex() : -1;
+        Ota.Release r;
+        if (rs != null && idx >= 0 && idx < rs.size()) { r = rs.get(idx); log("· 선택한 릴리스: " + r.tag); }
+        else { log("· 선택된 릴리스가 없어 최신 릴리스를 받습니다."); r = Ota.fetchLatest(Ota.Source.NBT_JJ, this::log); }
+        return NbtPayload.ensure(r, new File(System.getProperty("user.home"), ".minihud/cache"), this::log);
+    }
+
+    private void onNbtPrefetch() {
+        if (busy) return;
+        bg("NBT 미리받기", () -> {
+            ensureNbtPayload();
+            log("· 미리 받기 완료 — 이제 인터넷 없이도 설치할 수 있습니다.");
+        });
+    }
+
+    private String nbtGateway() {
+        String g = nbtGatewayField.getText().trim();
+        java.util.prefs.Preferences.userRoot().node("minihud-installer").put("nbt_gateway", g);
+        return g;
+    }
+
+    private void onNbtGatewaySearch() {
+        if (busy) return;
+        String typed = ipField.getText().trim();
+        bg("게이트웨이 찾기", () -> {
+            String host = typed.isEmpty() ? DesktopNet.HU_LINK_LOCAL_PREFIX + "99" : typed;
+            log("· 차량 게이트웨이 찾는 중… (헤드유닛 " + host + " 쪽 네트워크)");
+            String g = NbtInstallEngine.findGateway(host, 3000);
+            if (g == null) { log("· 게이트웨이를 찾지 못했습니다. 유선 연결·시동을 확인하거나 주소를 직접 넣으세요."); return; }
+            log("· 게이트웨이 찾음: " + g);
+            SwingUtilities.invokeLater(() -> { nbtGatewayField.setText(g); nbtGateway(); });
+        });
+    }
+
+    private void onNbtInstall() {
+        if (busy) return;
+        if (!ck1.isSelected() || !ck2.isSelected()) { log("· 시작 전 확인 두 항목에 모두 체크하세요."); return; }
+        String typed = ipField.getText().trim();
+        String pw = new String(passField.getPassword());
+        String gw = nbtGateway();
+        bg("NBT 설치", () -> {
+            NbtPayload p = ensureNbtPayload();
+            String ip = resolveIp(typed, port(), pw, true);
+            connect(ip, port(), pw);
+            new NbtInstallEngine(hu, ip, this::log).install(p, gw);
+        });
+    }
+
+    private void onNbtRestart() {
+        if (busy) return;
+        String typed = ipField.getText().trim();
+        String pw = new String(passField.getPassword());
+        String gw = nbtGateway();
+        bg("NBT 재시작", () -> {
+            String ip = resolveIp(typed, port(), pw, true);
+            connect(ip, port(), pw);
+            new NbtInstallEngine(hu, ip, this::log).restart(gw);
+        });
+    }
+
+    private void onNbtUninstall() {
+        if (busy) return;
+        String typed = ipField.getText().trim();
+        String pw = new String(passField.getPassword());
+        bg("NBT 되돌리기", () -> {
+            String ip = resolveIp(typed, port(), pw, true);
+            connect(ip, port(), pw);
+            new NbtInstallEngine(hu, ip, this::log).uninstall();
+        });
+    }
+
+    private void onNbtStatus() {
+        if (busy) return;
+        String typed = ipField.getText().trim();
+        String pw = new String(passField.getPassword());
+        bg("NBT 상태", () -> {
+            String ip = resolveIp(typed, port(), pw, true);
+            connect(ip, port(), pw);
+            log("· NBT AA/CP 상태:");
+            for (String ln : new NbtInstallEngine(hu, ip, s -> {}).status().split("\n"))
+                if (!ln.isEmpty()) log("  │ " + ln);
         });
     }
 
@@ -622,17 +740,22 @@ public class DesktopMain {
 
     /** 입력칸이 비어 있으면 자동 탐색해 IP를 찾아 칸에 채우고 돌려준다. */
     private String resolveIp(String typed, int port, String pw) throws Exception {
+        return resolveIp(typed, port, pw, false);
+    }
+
+    /** nbt=true: 구형 NBT 도 찾는다(uname -s 가 QNX 면 헤드유닛으로 봄). */
+    private String resolveIp(String typed, int port, String pw, boolean nbt) throws Exception {
         if (!typed.isEmpty()) return typed;
         log("· 헤드유닛 IP 자동 탐색…");
-        String ip = autoFindIp(port, pw);
+        String ip = autoFindIp(port, pw, nbt);
         SwingUtilities.invokeLater(() -> ipField.setText(ip));
         log("· 헤드유닛 찾음: " + ip);
         return ip;
     }
 
     /** SSH 열린 기기 중 '진짜 헤드유닛'(uname=hu-*)만 고른다(패처와 동일). 공유기/어댑터는 건너뜀. */
-    private String autoFindIp(int port, String pw) throws Exception {
-        if (mode() == DesktopNet.MODE_WIRED && verifyHu(DesktopNet.HU_LINK_LOCAL_PREFIX + "99", port, pw))
+    private String autoFindIp(int port, String pw, boolean nbt) throws Exception {
+        if (mode() == DesktopNet.MODE_WIRED && verifyHu(DesktopNet.HU_LINK_LOCAL_PREFIX + "99", port, pw, nbt))
             return DesktopNet.HU_LINK_LOCAL_PREFIX + "99";
         java.util.List<String> own = DesktopNet.localIPv4(mode());
         java.util.LinkedHashSet<String> prefSet = new java.util.LinkedHashSet<>();
@@ -645,7 +768,7 @@ public class DesktopMain {
             throw new Exception("SSH(22) 열린 기기를 찾지 못했습니다. 차량 네트워크 연결을 확인하거나 IP를 직접 입력하세요.");
         log("· 헤드유닛 확인 중…");
         for (String h : res.keySet()) {
-            if (verifyHu(h, port, pw)) return h;
+            if (verifyHu(h, port, pw, nbt)) return h;
             log("·   " + h + " 는 헤드유닛이 아님(건너뜀)");
         }
         throw new Exception("SSH 열린 기기는 찾았지만(예: 공유기 " + res.keySet().iterator().next()
@@ -653,10 +776,11 @@ public class DesktopMain {
     }
 
     /** 접속해 uname 이 hu-* 면 헤드유닛으로 판정. */
-    private boolean verifyHu(String ip, int port, String pw) {
+    private boolean verifyHu(String ip, int port, String pw, boolean nbt) {
         HuShell t = null;
         try {
             t = HuShell.connect(ip, port, "root", pw == null ? "" : pw, DesktopNet.jsch(8000), 8000);
+            if (nbt) return t.exec("uname -s").text().startsWith("QNX");
             return t.exec("uname -n").text().startsWith("hu");
         } catch (Exception e) {
             return false;
@@ -707,8 +831,10 @@ public class DesktopMain {
             boolean ready = ck1.isSelected() && ck2.isSelected() && !busy;
             btnInstall.setEnabled(ready);
             btnAaInstall.setEnabled(ready);
+            btnNbtInstall.setEnabled(ready);
             for (JButton b : new JButton[]{btnConnect, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch, btnLogOn, btnLogGetOem, btnLogGetCp,
-                    btnAaLoad, btnAaDownload, btnAaReboot, btnAaUninstall, btnAaStatus, btnNbtLoad, btnNbtDownload}) b.setEnabled(!busy);
+                    btnAaLoad, btnAaDownload, btnAaReboot, btnAaUninstall, btnAaStatus, btnNbtLoad, btnNbtDownload,
+                    btnNbtPrefetch, btnNbtGwSearch, btnNbtRestart, btnNbtUninstall, btnNbtStatus}) b.setEnabled(!busy);
         });
     }
 

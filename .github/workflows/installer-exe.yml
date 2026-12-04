@@ -39,6 +39,9 @@ jobs:
             installer/core/src/main/java/com/evo6/minihud/core/InstallEngine.java \
             installer/core/src/main/java/com/evo6/minihud/core/AaPayload.java \
             installer/core/src/main/java/com/evo6/minihud/core/AaInstallEngine.java \
+            installer/core/src/main/java/com/evo6/minihud/core/ShellExec.java \
+            installer/core/src/main/java/com/evo6/minihud/core/NbtPayload.java \
+            installer/core/src/main/java/com/evo6/minihud/core/NbtInstallEngine.java \
             installer/desktop/src/main/java/com/evo6/minihud/desktop/DesktopNet.java \
             installer/desktop/src/main/java/com/evo6/minihud/desktop/DesktopMain.java
 

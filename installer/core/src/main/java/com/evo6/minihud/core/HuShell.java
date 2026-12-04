@@ -18,7 +18,7 @@ import java.util.Properties;
  * 헤드유닛 SSH 세션. 명령 실행, 파일 받기(cat), 파일 보내기(cat >).
  * 패처(안심주행)의 검증된 HuShell에서 바이트 패치용 코드(readBlocks 등)만 제거한 사본.
  */
-public final class HuShell {
+public final class HuShell implements ShellExec {
 
     public static final class Result {
         public final int exit;
@@ -94,6 +94,7 @@ public final class HuShell {
 
     public Result exec(String cmd) throws IOException { return exec(cmd, null, null, 0, 60000); }
     public Result exec(String cmd, long idleTimeoutMs) throws IOException { return exec(cmd, null, null, 0, idleTimeoutMs); }
+    @Override
     public Result exec(String cmd, byte[] stdin, Progress prog, long expectOut, long idleTimeoutMs) throws IOException {
         return be.run(cmd, stdin, prog, expectOut, idleTimeoutMs);
     }
