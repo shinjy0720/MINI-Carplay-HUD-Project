@@ -72,6 +72,131 @@ public class DesktopMain {
     private volatile List<Ota.Release> nbtReleases = new ArrayList<>();
     private JTabbedPane tabs;
     private volatile HuShell hu;
+
+    // --- 텔레그램 승인 잠금 ---
+    private com.evo6.minihud.core.AccessGate gate;
+    private JPanel lockPanel, lockRoot;
+    private int lockedFrom, lockedTo;
+    private JLabel accessLabel, lockStatus;
+    private JTextField lockNick;
+    private JButton btnLockRequest;
+    private volatile String pollingId;
+
+    private JPanel buildLockPanel() {
+        lockPanel = new JPanel();
+        lockPanel.setLayout(new BoxLayout(lockPanel, BoxLayout.Y_AXIS));
+        lockPanel.setBackground(BG);
+        lockPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        lockPanel.setVisible(false);
+        lockPanel.add(section("접속 승인이 필요합니다"));
+        lockPanel.add(sub("닉네임을 넣고 '승인 요청'을 누르세요. 관리자가 승인하면 바로 열립니다. "
+                + "무선 OBD 에 연결하면 인터넷이 끊기니, 차에 연결하기 전에 미리 승인을 받아 두세요."));
+        JPanel r = row();
+        lockNick = field("", 220);
+        btnLockRequest = button("승인 요청", ACCENT, e -> onAccessRequest());
+        r.add(label("닉네임 "));
+        r.add(lockNick);
+        r.add(Box.createHorizontalStrut(8));
+        r.add(btnLockRequest);
+        r.add(Box.createHorizontalGlue());
+        lockPanel.add(r);
+        lockStatus = new JLabel(" ");
+        lockStatus.setForeground(TEXT);
+        lockStatus.setAlignmentX(Component.LEFT_ALIGNMENT);
+        lockStatus.setBorder(new EmptyBorder(6, 0, 6, 0));
+        lockPanel.add(lockStatus);
+        return lockPanel;
+    }
+
+    private void initGate() {
+        if (!com.evo6.minihud.core.AccessGate.enabled()) return;   // 서버 설정 전: 잠금 없음
+        final java.util.prefs.Preferences p = java.util.prefs.Preferences.userRoot().node("minihud-access");
+        gate = new com.evo6.minihud.core.AccessGate(new com.evo6.minihud.core.AccessGate.Store() {
+            @Override public String get(String k) { return p.get(k, null); }
+            @Override public void put(String k, String v) {
+                if (v == null) p.remove(k); else p.put(k, v);
+                try { p.flush(); } catch (Exception ignored) {}
+            }
+        }, "pc", System.getProperty("app.version", "dev"));
+        lockNick.setText(gate.lastNick());
+        applyGate();
+        new Thread(() -> {
+            try {
+                if (!gate.revalidate()) { log("· 승인이 취소되었습니다. 다시 요청하세요."); SwingUtilities.invokeLater(this::applyGate); }
+            } catch (Exception ignored) { }
+        }, "access-check").start();
+        new javax.swing.Timer(30000, e -> { if (!busy) applyGate(); else updateAccessLabel(); }).start();
+        String pending = p.get("acc_req", null);
+        if (pending != null && gate.current() == null) startPolling(pending);
+    }
+
+    private void applyGate() {
+        if (gate == null) return;
+        boolean ok = gate.current() != null;
+        lockPanel.setVisible(!ok);
+        for (int i = lockedFrom; i < lockedTo && i < lockRoot.getComponentCount(); i++) lockRoot.getComponent(i).setVisible(ok);
+        updateAccessLabel();
+        lockRoot.revalidate();
+        lockRoot.repaint();
+        if (!ok && hu != null) closeSession();
+    }
+
+    private void updateAccessLabel() {
+        if (gate == null) return;
+        com.evo6.minihud.core.AccessGate.Grant g = gate.current();
+        accessLabel.setVisible(g != null);
+        if (g != null) accessLabel.setText("승인됨: " + g.label(System.currentTimeMillis()));
+    }
+
+    private void onAccessRequest() {
+        if (gate == null) return;
+        String nick = lockNick.getText().trim();
+        if (nick.isEmpty()) { lockStatus.setText("닉네임을 넣으세요."); return; }
+        btnLockRequest.setEnabled(false);
+        lockStatus.setText("요청 보내는 중…");
+        new Thread(() -> {
+            try { startPolling(gate.request(nick)); }
+            catch (Exception e) {
+                SwingUtilities.invokeLater(() -> { lockStatus.setText("요청 실패: " + e.getMessage() + " (인터넷 연결을 확인하세요)"); btnLockRequest.setEnabled(true); });
+            }
+        }, "access-request").start();
+    }
+
+    private void startPolling(String id) {
+        pollingId = id;
+        SwingUtilities.invokeLater(() -> { btnLockRequest.setEnabled(false); lockStatus.setText("관리자 승인을 기다리는 중… (이 창을 열어 두세요)"); });
+        new Thread(() -> {
+            long until = System.currentTimeMillis() + 15 * 60 * 1000L;
+            boolean errShown = false;
+            while (id.equals(pollingId) && System.currentTimeMillis() < until) {
+                try {
+                    String st = gate.poll(id);
+                    if (st.equals("approved")) {
+                        pollingId = null;
+                        SwingUtilities.invokeLater(() -> { lockStatus.setText(" "); btnLockRequest.setEnabled(true); applyGate(); });
+                        com.evo6.minihud.core.AccessGate.Grant g = gate.current();
+                        log("· 승인되었습니다: " + (g == null ? "" : g.label(System.currentTimeMillis())));
+                        return;
+                    }
+                    if (st.equals("rejected") || st.equals("expired")) {
+                        pollingId = null;
+                        String msg = st.equals("rejected") ? "거절되었습니다." : "요청이 만료되었습니다. 다시 요청하세요.";
+                        SwingUtilities.invokeLater(() -> { lockStatus.setText(msg); btnLockRequest.setEnabled(true); });
+                        return;
+                    }
+                    errShown = false;
+                } catch (Exception e) {
+                    if (!errShown) { errShown = true; String m = e.getMessage();
+                        SwingUtilities.invokeLater(() -> lockStatus.setText("확인 중 오류(다시 시도 중): " + m)); }
+                }
+                try { Thread.sleep(3000); } catch (InterruptedException ie) { return; }
+            }
+            if (id.equals(pollingId)) {
+                pollingId = null;
+                SwingUtilities.invokeLater(() -> { lockStatus.setText("응답이 없습니다. 다시 요청하세요."); btnLockRequest.setEnabled(true); });
+            }
+        }, "access-poll").start();
+    }
     private volatile boolean busy;
 
     public static void main(String[] args) {
@@ -121,6 +246,14 @@ public class DesktopMain {
         subLabel = sub(SUB_HUD);
         root.add(subLabel);
         root.add(buildUpdatePanel());   // 새 앱 버전이 있을 때만 보임
+        accessLabel = new JLabel(" ");
+        accessLabel.setForeground(OK);
+        accessLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        accessLabel.setVisible(false);
+        root.add(accessLabel);
+        root.add(buildLockPanel());     // 승인 전에는 이것만 보임(잠금)
+        lockedFrom = root.getComponentCount();
+        lockRoot = root;
 
         root.add(section("시작 전 확인"));
         ck1 = check("이 작업은 헤드유닛 고장의 위험이 있고, 작업의 책임은 본인에게 있습니다.");
@@ -239,6 +372,7 @@ public class DesktopMain {
         root.add(Box.createVerticalStrut(10));
         root.add(tabs);
 
+        lockedTo = root.getComponentCount();
         root.add(section("진행 로그"));
         logArea = new JTextArea(16, 70);
         logArea.setEditable(false);
@@ -274,6 +408,7 @@ public class DesktopMain {
 
         loadPrefs();
         checkAppUpdate(false);
+        initGate();
         int savedTab = java.util.prefs.Preferences.userRoot().node("minihud-installer").getInt("tab", 0);
         tabs.setSelectedIndex(savedTab >= 0 && savedTab <= 3 ? savedTab : 0);
         applyTab(tabs.getSelectedIndex());
@@ -1068,6 +1203,11 @@ public class DesktopMain {
     private interface Task { void run() throws Exception; }
 
     private void bg(String what, Task task) {
+        if (!"앱 업데이트".equals(what) && gate != null && gate.current() == null) {   // 승인이 끝났으면 새 작업은 막는다
+            log("· 승인 시간이 끝났습니다. 다시 승인을 요청하세요.");
+            SwingUtilities.invokeLater(this::applyGate);
+            return;
+        }
         busy = true; refresh();
         new Thread(() -> {
             try { task.run(); }

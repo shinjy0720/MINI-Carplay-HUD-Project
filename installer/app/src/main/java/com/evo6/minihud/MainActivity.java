@@ -97,6 +97,14 @@ public class MainActivity extends Activity {
     private volatile List<Ota.Release> nbtReleases = new ArrayList<>();
 
     private volatile HuShell hu;        // 열린 세션
+
+    // --- 텔레그램 승인 잠금 ---
+    private com.evo6.minihud.core.AccessGate gate;
+    private LinearLayout body, lockCard;
+    private TextView accessLabel, lockStatus;
+    private EditText lockNick;
+    private Button btnLockRequest;
+    private volatile String pollingId;
     private volatile boolean busy;
 
     @Override protected void onCreate(Bundle b) {
@@ -144,6 +152,13 @@ public class MainActivity extends Activity {
         subView = sub(SUB_HUD);
         col.addView(subView);
         buildUpdateCard(col);   // 새 앱 버전이 있을 때만 보임
+        accessLabel = sub("");
+        accessLabel.setTextColor(OK);
+        accessLabel.setVisibility(View.GONE);
+        col.addView(accessLabel);
+        col.addView(buildLockCard());   // 승인 전에는 이것만 보임(잠금)
+        body = vbox();
+        col.addView(body);
 
         // --- 시작 전 확인 ---
         LinearLayout c1 = card();
@@ -155,7 +170,7 @@ public class MainActivity extends Activity {
         View.OnClickListener refresh = v -> refreshButtons();
         ck1.setOnClickListener(refresh);
         ck2.setOnClickListener(refresh);
-        col.addView(c1);
+        body.addView(c1);
 
         // --- 연결 ---
         LinearLayout c2 = card();
@@ -191,18 +206,18 @@ public class MainActivity extends Activity {
 
         btnConnect = button("연결 / 상태확인", ACCENT, v -> onConnectStatus());
         c2.addView(btnConnect);
-        col.addView(c2);
+        body.addView(c2);
 
         // --- 탭 바 (공통 영역 아래) ---
-        col.addView(buildTabBar());
+        body.addView(buildTabBar());
         hudPane = vbox();
         aaPane = vbox();
         nbtPane = vbox();
         entryPane = vbox();
-        col.addView(hudPane);
-        col.addView(aaPane);
-        col.addView(nbtPane);
-        col.addView(entryPane);
+        body.addView(hudPane);
+        body.addView(aaPane);
+        body.addView(nbtPane);
+        body.addView(entryPane);
 
         // ================= CarPlay HUD 탭 =================
         // --- 설치 버전 ---
@@ -296,6 +311,7 @@ public class MainActivity extends Activity {
         loadPrefs();
         selectTab(getSharedPreferences("minihud", MODE_PRIVATE).getInt("tab", TAB_HUD));
         checkAppUpdate(false);
+        initGate();
         log("준비됨. 연결 방식(유선/무선)을 고르고 '연결 / 상태확인'을 누르세요. IP는 비워두면 자동으로 찾습니다(유선=고정 IP, 무선=스캔).");
         refreshButtons();
     }
@@ -313,6 +329,122 @@ public class MainActivity extends Activity {
             + "아이디는 root 로 자동 접속되고, 비밀번호는 EntryNav2 기본값(Entry0?Evo!1)이 자동으로 들어갑니다(다르면 고쳐 넣으면 기억됨). "
             + "IP는 비워두면 자동으로 찾습니다. SSH 가 먼저 열려 있어야 합니다.";
     private static final String SUB_AA = "NBT Evo 에서 Android Auto 를 쓰게 해주는 NBT-AAD 를 설치합니다. 길안내는 계기판·HUD 에도 표시됩니다. MINI 전용 · iDrive6.";
+
+    // ------------------------------------------------------------------ 텔레그램 승인 잠금
+
+    private LinearLayout buildLockCard() {
+        lockCard = card();
+        lockCard.setVisibility(View.GONE);
+        lockCard.addView(sectionLabel("접속 승인이 필요합니다"));
+        lockCard.addView(sub("닉네임을 넣고 '승인 요청'을 누르세요. 관리자가 승인하면 바로 열립니다. "
+                + "무선 OBD 에 연결하면 인터넷이 끊기니, 차에 연결하기 전에 미리 승인을 받아 두세요."));
+        lockNick = input("닉네임", 1f);
+        lockNick.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        lockCard.addView(lockNick);
+        btnLockRequest = button("승인 요청", ACCENT, v -> onAccessRequest());
+        lockCard.addView(btnLockRequest);
+        lockStatus = sub("");
+        lockStatus.setTextColor(TEXT);
+        lockCard.addView(lockStatus);
+        return lockCard;
+    }
+
+    private void initGate() {
+        if (!com.evo6.minihud.core.AccessGate.enabled()) return;   // 서버 설정 전: 잠금 없음
+        final android.content.SharedPreferences sp = getSharedPreferences("minihud_access", MODE_PRIVATE);
+        gate = new com.evo6.minihud.core.AccessGate(new com.evo6.minihud.core.AccessGate.Store() {
+            @Override public String get(String k) { return sp.getString(k, null); }
+            @Override public void put(String k, String v) {
+                if (v == null) sp.edit().remove(k).commit(); else sp.edit().putString(k, v).commit();
+            }
+        }, "android", BuildConfig.VERSION_NAME);
+        lockNick.setText(gate.lastNick());
+        applyGate();
+        // 인터넷이 되면 취소 여부 확인
+        new Thread(() -> {
+            try {
+                if (!gate.revalidate()) { log("· 승인이 취소되었습니다. 다시 요청하세요."); runOnUiThread(this::applyGate); }
+            } catch (Exception ignored) { }
+        }, "access-check").start();
+        // 남은 시간 표시 + 끝나면 잠금 (30초마다)
+        final android.os.Handler h = new android.os.Handler(getMainLooper());
+        h.postDelayed(new Runnable() {
+            @Override public void run() { if (!busy) applyGate(); else updateAccessLabel(); h.postDelayed(this, 30000); }
+        }, 30000);
+        // 앱을 다시 열었을 때 기다리던 요청이 있으면 이어서 확인
+        String pending = sp.getString("acc_req", null);
+        if (pending != null && gate.current() == null) startPolling(pending);
+    }
+
+    /** 승인 상태에 맞춰 잠금 화면 / 본 화면을 보인다. */
+    private void applyGate() {
+        if (gate == null) return;
+        boolean ok = gate.current() != null;
+        lockCard.setVisibility(ok ? View.GONE : View.VISIBLE);
+        body.setVisibility(ok ? View.VISIBLE : View.GONE);
+        updateAccessLabel();
+        if (!ok && hu != null) closeSession();
+    }
+
+    private void updateAccessLabel() {
+        if (gate == null) return;
+        com.evo6.minihud.core.AccessGate.Grant g = gate.current();
+        accessLabel.setVisibility(g == null ? View.GONE : View.VISIBLE);
+        if (g != null) accessLabel.setText("승인됨: " + g.label(System.currentTimeMillis()));
+    }
+
+    private void onAccessRequest() {
+        if (gate == null) return;
+        final String nick = lockNick.getText().toString().trim();
+        if (nick.isEmpty()) { lockStatus.setText("닉네임을 넣으세요."); return; }
+        btnLockRequest.setEnabled(false);
+        lockStatus.setText("요청 보내는 중…");
+        new Thread(() -> {
+            try {
+                String id = gate.request(nick);
+                startPolling(id);
+            } catch (Exception e) {
+                runOnUiThread(() -> { lockStatus.setText("요청 실패: " + e.getMessage() + " (인터넷 연결을 확인하세요)"); btnLockRequest.setEnabled(true); });
+            }
+        }, "access-request").start();
+    }
+
+    /** 관리자 응답을 3초마다 확인(최대 15분). */
+    private void startPolling(final String id) {
+        pollingId = id;
+        runOnUiThread(() -> { btnLockRequest.setEnabled(false); lockStatus.setText("관리자 승인을 기다리는 중… (이 화면을 열어 두세요)"); });
+        new Thread(() -> {
+            long until = System.currentTimeMillis() + 15 * 60 * 1000L;
+            String last = null;
+            while (id.equals(pollingId) && System.currentTimeMillis() < until) {
+                try {
+                    String st = gate.poll(id);
+                    if (st.equals("approved")) {
+                        pollingId = null;
+                        runOnUiThread(() -> { lockStatus.setText(""); btnLockRequest.setEnabled(true); applyGate(); });
+                        com.evo6.minihud.core.AccessGate.Grant g = gate.current();
+                        log("· 승인되었습니다: " + (g == null ? "" : g.label(System.currentTimeMillis())));
+                        return;
+                    }
+                    if (st.equals("rejected") || st.equals("expired")) {
+                        pollingId = null;
+                        final String msg = st.equals("rejected") ? "거절되었습니다." : "요청이 만료되었습니다. 다시 요청하세요.";
+                        runOnUiThread(() -> { lockStatus.setText(msg); btnLockRequest.setEnabled(true); });
+                        return;
+                    }
+                    last = null;
+                } catch (Exception e) {
+                    if (last == null) { last = e.getMessage(); final String m = last;
+                        runOnUiThread(() -> lockStatus.setText("확인 중 오류(다시 시도 중): " + m)); }
+                }
+                try { Thread.sleep(3000); } catch (InterruptedException ie) { return; }
+            }
+            if (id.equals(pollingId)) {
+                pollingId = null;
+                runOnUiThread(() -> { lockStatus.setText("응답이 없습니다. 다시 요청하세요."); btnLockRequest.setEnabled(true); });
+            }
+        }, "access-poll").start();
+    }
 
     // ------------------------------------------------------------------ 앱 자체 업데이트 (GitHub 공개 릴리스, 로그인 불필요)
 
@@ -1284,6 +1416,11 @@ public class MainActivity extends Activity {
     private interface Task { void run() throws Exception; }
 
     private void bg(final String what, final Task task) {
+        if (!"앱 업데이트".equals(what) && gate != null && gate.current() == null) {   // 승인이 끝났으면 새 작업은 막는다
+            log("· 승인 시간이 끝났습니다. 다시 승인을 요청하세요.");
+            applyGate();
+            return;
+        }
         busy = true;
         refreshButtons();
         new Thread(() -> {

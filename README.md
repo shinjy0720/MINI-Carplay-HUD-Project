@@ -100,6 +100,12 @@ Jiraiya43/EntryNav2-Android-Auto — BMW/MINI EntryNav2(EntryEVO, 리눅스)용 
 - **되돌리기**: 안내의 Uninstalling 그대로(두 폴더 + `/var/local/data/AA`). `.installed-by-entryaad` 표시가 없으면 건드리지 않습니다.
 - 연결: 유선 ENET 기본 `169.254.1.0`(자동 탐색이 먼저 시도), 비밀번호 기본 `Entry0?Evo!1`. NBT·NBT Evo(QNX)에 연결되면 멈춥니다. 실차 검증 전.
 
+## 텔레그램 접속 승인
+
+앱을 켜면 닉네임으로 승인을 요청하고, 관리자가 텔레그램에서 [1시간] [2시간] [무제한] [거절] 중 하나를 누르면 그 기기만 열립니다.
+승인 후에는 인터넷 없이도(무선 OBD) 기간 동안 열립니다. 서버(Cloudflare Worker) 만드는 법: [server/telegram-access/README.md](server/telegram-access/README.md).
+저장소 변수 `AUTH_URL` / `AUTH_PUBKEY` 가 있어야 잠금이 켜집니다.
+
 ## 앱 자동 업데이트
 
 `installer/**` 가 바뀌어 빌드되면 워크플로가 공개 릴리스로 올립니다 — Android `app-android-v1.0.<번호>`(APK), PC `app-pc-v1.0.<번호>`(Windows zip). 각각 최신 3개만 남깁니다. 공개 릴리스라 **로그인 없이** 받을 수 있습니다.

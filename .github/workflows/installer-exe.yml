@@ -29,6 +29,26 @@ jobs:
           curl -L --fail -o build/libs/jsch-0.2.16.jar \
             https://repo1.maven.org/maven2/com/github/mwiede/jsch/0.2.16/jsch-0.2.16.jar
 
+      # 텔레그램 승인 잠금: 저장소 변수 AUTH_URL / AUTH_PUBKEY 가 있으면 앱에 넣는다(없으면 잠금 없이 빌드)
+      - name: Access server config
+        shell: bash
+        env:
+          AUTH_URL: ${{ vars.AUTH_URL }}
+          AUTH_PUBKEY: ${{ vars.AUTH_PUBKEY }}
+        run: |
+          set -euo pipefail
+          f=installer/core/src/main/java/com/evo6/minihud/core/AccessConfig.java
+          if [ -n "${AUTH_URL}" ] && [ -n "${AUTH_PUBKEY}" ]; then
+            u="${AUTH_URL%/}"
+            [[ "$u" =~ ^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._/-]*)?$ ]] || { echo "AUTH_URL 형식이 이상합니다"; exit 1; }
+            [[ "$AUTH_PUBKEY" =~ ^[A-Za-z0-9+/=]{80,200}$ ]] || { echo "AUTH_PUBKEY 형식이 이상합니다"; exit 1; }
+            sed -i "s|URL = \"\";|URL = \"$u\";|; s|PUBKEY = \"\";|PUBKEY = \"$AUTH_PUBKEY\";|" "$f"
+            grep -q "$u" "$f" && grep -q "$AUTH_PUBKEY" "$f"
+            echo "승인 잠금 켜짐: $u"
+          else
+            echo "AUTH_URL / AUTH_PUBKEY 없음: 잠금 없이 빌드"
+          fi
+
       - name: Compile
         shell: bash
         run: |
@@ -45,6 +65,8 @@ jobs:
             installer/core/src/main/java/com/evo6/minihud/core/AppUpdate.java \
             installer/core/src/main/java/com/evo6/minihud/core/EntryPayload.java \
             installer/core/src/main/java/com/evo6/minihud/core/EntryInstallEngine.java \
+            installer/core/src/main/java/com/evo6/minihud/core/AccessConfig.java \
+            installer/core/src/main/java/com/evo6/minihud/core/AccessGate.java \
             installer/desktop/src/main/java/com/evo6/minihud/desktop/DesktopNet.java \
             installer/desktop/src/main/java/com/evo6/minihud/desktop/DesktopMain.java
 
