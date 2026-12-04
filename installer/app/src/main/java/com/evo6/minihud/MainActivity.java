@@ -36,7 +36,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 
 /**
- * MINI Carplay HUD & Android Auto 설치 앱 (안드로이드).
+ * MINI Custom App Installer 설치 앱 (안드로이드).
  *
  * 흐름: 유선/무선 선택 → 헤드유닛 IP·포트 → 연결 →
  *   [설치] 최신 릴리스 OTA 다운로드(SHA-256 검증) → SSH 업로드(바이트 재검증) → 온유닛 설치 → 재부팅 안내
@@ -122,7 +122,7 @@ public class MainActivity extends Activity {
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        TextView appTitle = title("MINI Carplay HUD & Android Auto");
+        TextView appTitle = title("MINI Custom App Installer");
         head.addView(appTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         // 연결 상태 표시 원 (빨강=끊김, 초록=연결)
         connDot = new View(this);

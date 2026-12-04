@@ -19,7 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * MINI Carplay HUD & Android Auto 설치 앱 (Windows/PC, Swing).
+ * MINI Custom App Installer 설치 앱 (Windows/PC, Swing).
  *
  * 안드로이드판과 동일한 흐름: 유선/무선 선택 → IP·포트 → 연결 →
  *   설치(OTA 다운로드+검증 → SSH 업로드+재검증 → 온유닛 설치) / 되돌리기 / 재부팅 / 상태확인.
@@ -80,7 +80,7 @@ public class DesktopMain {
     }
 
     private void build() {
-        JFrame f = new JFrame("MINI Carplay HUD & Android Auto");
+        JFrame f = new JFrame("MINI Custom App Installer");
         f.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
 
         JPanel root = new JPanel();
@@ -89,7 +89,7 @@ public class DesktopMain {
         root.setBorder(new EmptyBorder(16, 16, 16, 16));
 
         JPanel head = row();
-        JLabel t = title("MINI Carplay HUD & Android Auto");
+        JLabel t = title("MINI Custom App Installer");
         JLabel by = new JLabel("  Made by 'I LOVE MINI' Musthav");
         by.setForeground(ACCENT);
         by.setFont(by.getFont().deriveFont(Font.BOLD, 12f));

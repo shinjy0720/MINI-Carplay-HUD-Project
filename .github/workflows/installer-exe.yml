@@ -93,7 +93,7 @@ jobs:
           name: 앱 업데이트 · PC v1.0.${{ github.run_number }}
           make_latest: false
           body: |
-            MINI Carplay HUD & Android Auto **PC(Windows) 프로그램 v1.0.${{ github.run_number }}**.
+            MINI Custom App Installer **PC(Windows) 프로그램 v1.0.${{ github.run_number }}**.
             프로그램을 열면 새 버전 알림이 뜨고 '지금 업데이트'로 바로 바뀝니다(로그인 불필요). 처음 설치는 아래 zip 을 풀어 exe 실행.
           files: |
             MINI-Carplay-HUD-AndroidAuto-win64-*.zip
