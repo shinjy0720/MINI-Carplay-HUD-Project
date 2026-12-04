@@ -70,12 +70,28 @@ LANES_NEW = """  LaneLook look[8];
       int cx = x0 + w * (int)i + (w >> 1);
       int top = G.bottom - ((kLaneGh * lsc[i]) >> 10);
       for (u32 j = look[i].nd; j-- > 0;)  // a second way dim under the first
-        addLaneGlyph(s, look[i].d[j], cx, top, lsc[i], look[i].dim0 || j > 0, pass);
+        addLaneGlyph(s, look[i].d[j], cx, top, lsc[i], look[i].dim0 || j > 0, pass, lanes[i].status == 2 && lanePref());
     }"""
+
+
+GLYPH_OLD = """inline void addLaneGlyph(Shape &s, const LaneG &d, int cx, int top, int sc, bool force1, u32 pass) {"""
+GLYPH_NEW = """// MINI: the iPhone's preferred lanes (status 2) in their own tone 3 (hud.h toneColour: hud_lane_colour, green by day on the F54);
+// lanes that are only good (status 1) stay in the route tone. Switch hud_lane_pref_off: all good lanes white as upstream.
+inline bool &lanePref() {
+  static bool on = true;
+  return on;
+}
+inline void addLaneGlyph(Shape &s, const LaneG &d, int cx, int top, int sc, bool force1, u32 pass, bool pref = false) {"""
+GLYPH_TONE_OLD = """    s.tone = tone;
+    add(s, q, d.g[i].n);"""
+GLYPH_TONE_NEW = """    s.tone = pref && tone == 0 ? 3 : tone;
+    add(s, q, d.g[i].n);"""
 
 
 def patch_shapes(p):
     s = open(p, encoding="utf-8").read()
+    s = repl(s, GLYPH_OLD, GLYPH_NEW, "shapes.glyphSig")
+    s = repl(s, GLYPH_TONE_OLD, GLYPH_TONE_NEW, "shapes.glyphTone")
     s = repl(s,
              "const LaneGeom kLanesNormal = { 84, 119, 74, 166, 30, 10 };",
              "const LaneGeom kLanesNormal = { 72, 119, 70, 170, 36, 8 };  // MINI: upstream's large strip as the default",
@@ -141,6 +157,43 @@ DBG_NEW = """      int f = open("/var/opt/hmi/data/rw/carplaymenu/hud_debug", 0)
 
 def patch_hud(p):
     s = open(p, encoding="utf-8").read()
+    # 추천 차선(status 2) 색: tone 3
+    s = repl(s, """u8 toneColour(u32 t) {
+  return t == 2 ? fxColour() : t == 1 ? g_fillDim : (u8)kFill;""",
+             """u8 toneColour(u32 t) {
+  if (t == 3)  // MINI: preferred lanes; hud_mono (context tone white) draws them white too
+    return g_fillDim == (u8)kFill ? (u8)kFill : g_night == 0 && g_laneColDay >= 0 ? (u8)g_laneColDay : g_laneCol;
+  return t == 2 ? fxColour() : t == 1 ? g_fillDim : (u8)kFill;""", "hud.toneColour")
+    s = repl(s, "u8 g_fxColour = 5;  // orange (F54), as the BMW navigation uses",
+             "u8 g_fxColour = 5;  // orange (F54), as the BMW navigation uses\n"
+             "// MINI: the preferred lanes' colour (switch hud_lane_colour; hud_lane_colour_day by day). F54: 5 is green by day, orange at night\n"
+             "u8 g_laneCol = 5;\nint g_laneColDay = -1;", "hud.laneColDecl")
+    s = repl(s, '  logf1("CarPlayMenu: HUD: test switches concave %u fill %u blink %u", g_concave, g_fillOn, g_blinkOn);',
+             '  {\n'
+             '    u32 lc = 5, ld = 0;\n'
+             '    lanePref() = !readSwitch("hud_lane_pref_off", 0, 0);\n'
+             '    readNums("hud_lane_colour", &lc, 1);\n'
+             '    g_laneCol = lc < 32 ? (u8)lc : 5;\n'
+             '    g_laneColDay = readNums("hud_lane_colour_day", &ld, 1) == 1 && ld < 32 ? (int)ld : -1;\n'
+             '    logf1("CarPlayMenu: HUD: preferred lanes %u, colour %u, by day %d (hud_lane_pref_off, hud_lane_colour, hud_lane_colour_day)",\n'
+             '          lanePref(), g_laneCol, (u32)g_laneColDay);\n'
+             '  }\n'
+             '  logf1("CarPlayMenu: HUD: test switches concave %u fill %u blink %u", g_concave, g_fillOn, g_blinkOn);',
+             "hud.laneSwitches")
+    # 그림 줄에 차선 상태(0 불가, 1 가능, 2 추천)를 함께: 앱이 추천 차선을 보내는지 로그로 확인
+    s = repl(s, """      char m[200];
+      snprintf(m, sizeof m,
+               "CarPlayMenu: HUD: picture %u polygons, %u calls, %u bytes, %u ms, %u answers late (maneuver %u type %u, %u lanes)",
+               g_picPolys, g_picCalls, g_picBytes, took, g_picLate, g.index, g.type, g.nl);""",
+             """      char m[220], ls[12];
+      u32 lk = 0;
+      for (u32 i = 0; i < g.nl && lk < 9; i++)
+        ls[lk++] = (char)('0' + (g.lanes[i].status < 10 ? g.lanes[i].status : 9));
+      ls[lk] = 0;
+      snprintf(m, sizeof m,
+               "CarPlayMenu: HUD: picture %u polygons, %u calls, %u bytes, %u ms, %u answers late (maneuver %u type %u, %u lanes%s%s)",
+               g_picPolys, g_picCalls, g_picBytes, took, g_picLate, g.index, g.type, g.nl, lk ? " status " : "", ls);""",
+             "hud.picLine")
     # 로그 상한을 변수로: 평소 600/8, 앱의 캡처(hud_debug 에 새 값)마다 5000/5000 로 다시 시작
     s = repl(s, "volatile u32 g_dbg, g_probeMs;",
              "volatile u32 g_dbg, g_probeMs;\n"
