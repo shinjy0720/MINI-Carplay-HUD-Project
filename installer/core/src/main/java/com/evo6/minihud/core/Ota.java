@@ -20,7 +20,7 @@ import java.util.zip.ZipInputStream;
 public final class Ota {
 
     public static final String OWNER = "shinjy0720";
-    public static final String REPO = "MINI-Carplay-HUD-Project";
+    public static final String REPO = "MINI-CarplayHUD-AndroidAuto";
 
     /** 릴리스 자산 1개: 파일명 + 다운로드 URL + GitHub 가 계산해 둔 sha256(없으면 null). */
     public static final class Asset {
