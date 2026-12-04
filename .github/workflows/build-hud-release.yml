@@ -8,13 +8,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "버전 (예: 1.6.2)"
+        description: "우리 버전 (예: 1.6.5) — 업스트림 번호와 별개"
         required: true
-        default: "1.6.2"
+        default: "1.6.5"
       upstream_zip:
         description: "업스트림 소스 zip 경로"
         required: true
-        default: "upstream/nbtevo-carplay-advanced-1.6.0.zip"
+        default: "upstream/nbtevo-carplay-advanced-1.6.4.zip"
       mini_menu:
         description: "차량선택 MINI 3종 메뉴 적용(true/false)"
         required: true
@@ -50,6 +50,9 @@ jobs:
           ROOT=$(dirname "$(find work -name build.sh | head -1)")
           test -n "$ROOT" || { echo "build.sh 없음(소스 zip 아님)"; exit 1; }
           echo "ROOT=$ROOT" >> "$GITHUB_ENV"
+          UPVER=$(sed -n 's/^VERSION=//p' "$ROOT/carplay-advanced.sh" | head -1)
+          echo "업스트림 버전: ${UPVER:-?}"
+          echo "UPVER=${UPVER:-?}" >> "$GITHUB_ENV"
 
       - name: Apply HUD ETA patch
         shell: bash
@@ -107,7 +110,7 @@ jobs:
           tag_name: v${{ github.event.inputs.version }}
           name: MINI HUD payload V${{ github.event.inputs.version }} (ETA/남은거리 HUD 표시 + MINI 메뉴)
           body: |
-            업스트림 nbtevo-carplay-advanced 소스에서 직접 빌드한 버전입니다.
+            업스트림 nbtevo-carplay-advanced **${{ env.UPVER }}** 소스에서 직접 빌드한 버전입니다.
             - HUD 길안내 줄에 **남은거리 + 도착시간** 표시(아이폰 제공 문자열, hud_eta_off 로 끔)
             - 차량선택 MINI 3종 메뉴(mini_menu=true 일 때)
             실차 확인 권장. 과하면 메뉴/스위치로 조정, 문제 시 되돌리기/재설치.
