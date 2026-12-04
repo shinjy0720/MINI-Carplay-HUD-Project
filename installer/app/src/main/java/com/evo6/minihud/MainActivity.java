@@ -79,8 +79,8 @@ public class MainActivity extends Activity {
     private volatile List<Ota.Release> aaReleases = new ArrayList<>();
 
     // --- NBT AA/CP 탭 ---
-    private Spinner nbtReleaseSpinner, nbtAssetSpinner;
-    private Button btnNbtLoad, btnNbtPrefetch, btnNbtDownload, btnNbtGwSearch, btnNbtInstall, btnNbtRestart, btnNbtUninstall, btnNbtStatus;
+    private Spinner nbtReleaseSpinner;
+    private Button btnNbtLoad, btnNbtPrefetch, btnNbtGwSearch, btnNbtInstall, btnNbtRestart, btnNbtUninstall, btnNbtStatus;
     private EditText nbtGatewayField;
     private volatile List<Ota.Release> nbtReleases = new ArrayList<>();
 
@@ -441,10 +441,6 @@ public class MainActivity extends Activity {
         n1.addView(sub("'릴리스 불러오기'로 버전 목록을 받고 버전을 고르세요. 맨 위가 최신이고, [프리릴리스]는 시험판입니다. 설치는 그 버전의 Python 패키지(…Python….zip)를 씁니다."));
         nbtReleaseSpinner = new Spinner(this);
         setReleaseNames(nbtReleaseSpinner, new String[]{"(릴리스 불러오기를 누르세요)"});
-        nbtReleaseSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(android.widget.AdapterView<?> p, View v, int pos, long id) { showNbtAssets(pos); }
-            @Override public void onNothingSelected(android.widget.AdapterView<?> p) {}
-        });
         n1.addView(nbtReleaseSpinner);
         btnNbtLoad = button("릴리스 불러오기", CARD2, v -> onNbtLoadReleases());
         btnNbtPrefetch = button("미리 받기 (캐시)", CARD2, v -> onNbtPrefetch());
@@ -480,16 +476,6 @@ public class MainActivity extends Activity {
         n4.addView(sub("설치 후 'NBT 재시작'을 해야 Multimedia → Android Auto / CarPlay 메뉴가 나타납니다. 재시작은 설치된 패키지의 nbt_reset 으로 게이트웨이를 거쳐 보냅니다(헤드유닛을 끄는 명령은 절대 쓰지 않음 — 부팅이 잠길 수 있음)."));
         nbtPane.addView(n4);
 
-        LinearLayout n1b = card();
-        n1b.addView(sectionLabel("파일 받기"));
-        nbtAssetSpinner = new Spinner(this);
-        setReleaseNames(nbtAssetSpinner, new String[]{"(파일)"});
-        n1b.addView(nbtAssetSpinner);
-        btnNbtDownload = button("다운로드 폴더에 저장", CARD2, v -> onNbtDownload());
-        n1b.addView(btnNbtDownload);
-        n1b.addView(sub("선택한 버전의 파일(Windows 설치 exe 등)을 그대로 폰의 다운로드 폴더에 저장합니다."));
-        nbtPane.addView(n1b);
-
         LinearLayout n2 = card();
         n2.addView(sectionLabel("알아둘 것"));
         n2.addView(sub("· 구형 BMW NBT(2013–2016, CIC 다음 세대) 용 유선 Android Auto · 유선 CarPlay 입니다. NBT Evo 에는 설치하지 않습니다(연결하면 확인 후 중단) — MINI 의 NBT Evo 에는 앞의 두 탭을 쓰세요."));
@@ -501,16 +487,6 @@ public class MainActivity extends Activity {
         nbtPane.addView(n2);
     }
 
-    private void showNbtAssets(int pos) {
-        List<Ota.Release> rs = nbtReleases;
-        if (rs == null || pos < 0 || pos >= rs.size()) { setReleaseNames(nbtAssetSpinner, new String[]{"(파일)"}); return; }
-        List<Ota.Asset> as = rs.get(pos).assets;
-        String[] names = new String[Math.max(1, as.size())];
-        if (as.isEmpty()) names[0] = "(파일 없음)";
-        for (int i = 0; i < as.size(); i++) names[i] = as.get(i).name;
-        setReleaseNames(nbtAssetSpinner, names);
-    }
-
     private void onNbtLoadReleases() {
         if (busy) return;
         bg("NBT 릴리스", () -> {
@@ -520,7 +496,7 @@ public class MainActivity extends Activity {
             final String[] names = new String[Math.max(1, rs.size())];
             if (rs.isEmpty()) names[0] = "(릴리스 없음)";
             else for (int i = 0; i < rs.size(); i++) names[i] = rs.get(i).label() + (i == 0 ? "  (최신)" : "");
-            runOnUiThread(() -> { setReleaseNames(nbtReleaseSpinner, names); showNbtAssets(rs.isEmpty() ? -1 : 0); });
+            runOnUiThread(() -> setReleaseNames(nbtReleaseSpinner, names));
         });
     }
 
@@ -623,23 +599,6 @@ public class MainActivity extends Activity {
             log("· NBT AA/CP 상태:");
             for (String ln : new com.evo6.minihud.core.NbtInstallEngine(hu, ip, s -> {}).status().split("\n"))
                 if (!ln.isEmpty()) log("  │ " + ln);
-        });
-    }
-
-    private void onNbtDownload() {
-        if (busy) return;
-        final List<Ota.Release> rs = nbtReleases;
-        final int ri = nbtReleaseSpinner.getSelectedItemPosition();
-        final int ai = nbtAssetSpinner.getSelectedItemPosition();
-        if (rs == null || ri < 0 || ri >= rs.size()) { log("· 먼저 '릴리스 불러오기'를 누르세요."); return; }
-        final Ota.Release r = rs.get(ri);
-        if (ai < 0 || ai >= r.assets.size()) { log("· 받을 파일을 고르세요."); return; }
-        final Ota.Asset a = r.assets.get(ai);
-        bg("NBT 다운로드", () -> {
-            log("· " + r.tag + " / " + a.name);
-            byte[] data = Ota.downloadVerified(r, a, this::log);
-            String where = saveToDownloads(a.name.replaceAll("[\\\\/:*?\"<>|]", "_"), "application/octet-stream", data);
-            log("· 저장됨: " + where);
         });
     }
 
@@ -1172,7 +1131,7 @@ public class MainActivity extends Activity {
                 b.setAlpha(ready ? 1f : 0.5f);
             }
             for (Button b : new Button[]{btnConnect, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch, btnLogOn, btnLogGetOem, btnLogGetCp,
-                    btnAaLoad, btnAaDownload, btnAaReboot, btnAaUninstall, btnAaStatus, btnNbtLoad, btnNbtDownload,
+                    btnAaLoad, btnAaDownload, btnAaReboot, btnAaUninstall, btnAaStatus, btnNbtLoad,
                     btnNbtPrefetch, btnNbtGwSearch, btnNbtRestart, btnNbtUninstall, btnNbtStatus, btnUpdate}) {
                 b.setEnabled(!busy);
                 b.setAlpha(busy ? 0.5f : 1f);

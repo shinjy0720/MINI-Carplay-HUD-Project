@@ -52,8 +52,8 @@ public class DesktopMain {
     private JLabel subLabel;
 
     // --- NBT AA/CP 탭 ---
-    private JComboBox<String> nbtReleaseCombo, nbtAssetCombo;
-    private JButton btnNbtLoad, btnNbtPrefetch, btnNbtDownload, btnNbtGwSearch, btnNbtInstall, btnNbtRestart, btnNbtUninstall, btnNbtStatus;
+    private JComboBox<String> nbtReleaseCombo;
+    private JButton btnNbtLoad, btnNbtPrefetch, btnNbtGwSearch, btnNbtInstall, btnNbtRestart, btnNbtUninstall, btnNbtStatus;
     private JTextField nbtGatewayField;
     private volatile List<Ota.Release> nbtReleases = new ArrayList<>();
     private JTabbedPane tabs;
@@ -383,7 +383,6 @@ public class DesktopMain {
         nbtReleaseCombo = new JComboBox<>(new String[]{"(릴리스 불러오기를 누르세요)"});
         nbtReleaseCombo.setMaximumSize(new Dimension(420, 30));
         nbtReleaseCombo.setPreferredSize(new Dimension(420, 28));
-        nbtReleaseCombo.addActionListener(e -> showNbtAssets(nbtReleaseCombo.getSelectedIndex()));
         btnNbtLoad = button("릴리스 불러오기", CARD, e -> onNbtLoadReleases());
         btnNbtPrefetch = button("미리 받기(캐시)", CARD, e -> onNbtPrefetch());
         relRow.add(nbtReleaseCombo);
@@ -417,18 +416,6 @@ public class DesktopMain {
         root.add(actions);
         root.add(sub("설치 후 'NBT 재시작'을 해야 Multimedia → Android Auto / CarPlay 메뉴가 나타납니다. 재시작은 설치된 패키지의 nbt_reset 으로 게이트웨이를 거쳐 보냅니다(헤드유닛을 끄는 명령은 절대 쓰지 않음 — 부팅이 잠길 수 있음)."));
 
-        root.add(section("파일 받기"));
-        JPanel assetRow = row();
-        nbtAssetCombo = new JComboBox<>(new String[]{"(파일)"});
-        nbtAssetCombo.setMaximumSize(new Dimension(420, 30));
-        nbtAssetCombo.setPreferredSize(new Dimension(420, 28));
-        btnNbtDownload = button("다운로드 폴더에 저장", CARD, e -> onNbtDownload());
-        assetRow.add(nbtAssetCombo);
-        assetRow.add(Box.createHorizontalStrut(8));
-        assetRow.add(btnNbtDownload);
-        assetRow.add(Box.createHorizontalGlue());
-        root.add(assetRow);
-
         root.add(section("알아둘 것"));
         root.add(sub("· 구형 BMW NBT(2013–2016, CIC 다음 세대) 용 유선 Android Auto · 유선 CarPlay 입니다. NBT Evo 에는 설치하지 않습니다(연결하면 확인 후 중단) — MINI 의 NBT Evo 에는 앞의 두 탭을 쓰세요."));
         root.add(sub("· 헤드유닛 SSH root 접속이 먼저 열려 있어야 합니다(개발자 안내: FeatureInstaller). 기본 주소 169.254.199.99, 유선 ENET 연결 권장."));
@@ -436,16 +423,6 @@ public class DesktopMain {
         root.add(sub("· 소리는 폰을 블루투스로도 연결해야 나옵니다(아이폰은 차에서 '오디오'만 켜기). NBT 시계가 틀리면 Android Auto 연결이 끊깁니다."));
         root.add(sub("· 시험 단계(프리릴리스)이며 개발자 차량 몇 대에서만 확인됐습니다. github.com/JayJay3071/nbt-android-auto 를 꼭 읽으세요."));
         root.add(sub("· 크레딧: Android Auto 코어 NBT-AAD (c) 2026 nanaisu · 선명한 화면/하드웨어 디코딩(nbt_decoder), CarPlay(nbt_carplay), 헤드유닛 리셋(nbt_reset) Copyright (c) 2026 Valentin Radu &lt;valentin.radu@valinet.ro&gt; · 소스: https://github.com/JayJay3071/nbt-android-auto · 바이너리 릴리스는 PolyForm Noncommercial 1.0.0 (무료·판매 금지). 권한 전문은 설치 때 진행 로그에 표시됩니다."));
-    }
-
-    private void showNbtAssets(int pos) {
-        if (nbtAssetCombo == null) return;
-        nbtAssetCombo.removeAllItems();
-        List<Ota.Release> rs = nbtReleases;
-        if (rs == null || pos < 0 || pos >= rs.size()) { nbtAssetCombo.addItem("(파일)"); return; }
-        List<Ota.Asset> as = rs.get(pos).assets;
-        if (as.isEmpty()) nbtAssetCombo.addItem("(파일 없음)");
-        for (Ota.Asset a : as) nbtAssetCombo.addItem(a.name);
     }
 
     private void onNbtLoadReleases() {
@@ -458,7 +435,6 @@ public class DesktopMain {
                 nbtReleaseCombo.removeAllItems();
                 if (rs.isEmpty()) nbtReleaseCombo.addItem("(릴리스 없음)");
                 else for (int i = 0; i < rs.size(); i++) nbtReleaseCombo.addItem(rs.get(i).label() + (i == 0 ? "  (최신)" : ""));
-                showNbtAssets(rs.isEmpty() ? -1 : 0);
             });
         });
     }
@@ -546,24 +522,6 @@ public class DesktopMain {
             log("· NBT AA/CP 상태:");
             for (String ln : new NbtInstallEngine(hu, ip, s -> {}).status().split("\n"))
                 if (!ln.isEmpty()) log("  │ " + ln);
-        });
-    }
-
-    private void onNbtDownload() {
-        if (busy) return;
-        final List<Ota.Release> rs = nbtReleases;
-        final int ri = nbtReleaseCombo.getSelectedIndex();
-        final int ai = nbtAssetCombo.getSelectedIndex();
-        if (rs == null || ri < 0 || ri >= rs.size()) { log("· 먼저 '릴리스 불러오기'를 누르세요."); return; }
-        final Ota.Release r = rs.get(ri);
-        if (ai < 0 || ai >= r.assets.size()) { log("· 받을 파일을 고르세요."); return; }
-        final Ota.Asset a = r.assets.get(ai);
-        bg("NBT 다운로드", () -> {
-            log("· " + r.tag + " / " + a.name);
-            byte[] data = Ota.downloadVerified(r, a, this::log);
-            File out = new File(downloadsDir(), a.name.replaceAll("[\\\\/:*?\"<>|]", "_"));
-            Files.write(out.toPath(), data);
-            log("· 저장됨: " + out.getAbsolutePath());
         });
     }
 
@@ -951,7 +909,7 @@ public class DesktopMain {
             btnAaInstall.setEnabled(ready);
             btnNbtInstall.setEnabled(ready);
             for (JButton b : new JButton[]{btnConnect, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch, btnLogOn, btnLogGetOem, btnLogGetCp,
-                    btnAaLoad, btnAaDownload, btnAaReboot, btnAaUninstall, btnAaStatus, btnNbtLoad, btnNbtDownload,
+                    btnAaLoad, btnAaDownload, btnAaReboot, btnAaUninstall, btnAaStatus, btnNbtLoad,
                     btnNbtPrefetch, btnNbtGwSearch, btnNbtRestart, btnNbtUninstall, btnNbtStatus, btnUpdate}) b.setEnabled(!busy);
         });
     }
