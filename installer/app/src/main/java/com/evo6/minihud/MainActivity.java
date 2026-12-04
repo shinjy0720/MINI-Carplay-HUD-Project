@@ -412,7 +412,7 @@ public class MainActivity extends Activity {
     /** 관리자 응답을 3초마다 확인(최대 15분). */
     private void startPolling(final String id) {
         pollingId = id;
-        runOnUiThread(() -> { btnLockRequest.setEnabled(false); lockStatus.setText("관리자 승인을 기다리는 중… (이 화면을 열어 두세요)"); });
+        runOnUiThread(() -> { btnLockRequest.setEnabled(false); lockStatus.setText("관리자 승인을 기다리는 중… 승인 후 열리기까지 최대 1분쯤 걸릴 수 있어요(이 화면을 열어 두세요)"); });
         new Thread(() -> {
             long until = System.currentTimeMillis() + 15 * 60 * 1000L;
             String last = null;

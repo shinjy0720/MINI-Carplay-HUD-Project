@@ -164,7 +164,7 @@ public class DesktopMain {
 
     private void startPolling(String id) {
         pollingId = id;
-        SwingUtilities.invokeLater(() -> { btnLockRequest.setEnabled(false); lockStatus.setText("관리자 승인을 기다리는 중… (이 창을 열어 두세요)"); });
+        SwingUtilities.invokeLater(() -> { btnLockRequest.setEnabled(false); lockStatus.setText("관리자 승인을 기다리는 중… 승인 후 열리기까지 최대 1분쯤 걸릴 수 있어요(이 창을 열어 두세요)"); });
         new Thread(() -> {
             long until = System.currentTimeMillis() + 15 * 60 * 1000L;
             boolean errShown = false;
