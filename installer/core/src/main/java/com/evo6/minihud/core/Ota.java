@@ -43,7 +43,8 @@ public final class Ota {
         /** 화면 표시용: 릴리스 이름이 있으면 그대로, 없으면 태그. 프리릴리스면 표시를 붙인다. */
         public String label() {
             String base = name != null && !name.isEmpty() ? name : (tag != null ? tag : "(이름 없음)");
-            if (tag != null && name != null && !name.isEmpty() && !name.toLowerCase().contains(tag.toLowerCase())) base = tag + " · " + name;
+            String bareTag = tag == null ? null : (tag.startsWith(AA_TAG_PREFIX) ? tag.substring(AA_TAG_PREFIX.length()) : tag);
+            if (bareTag != null && name != null && !name.isEmpty() && !name.toLowerCase().contains(bareTag.toLowerCase())) base = tag + " · " + name;
             return prerelease ? base + "  [프리릴리스]" : base;
         }
         /** 이름이 정확히 같은 자산(없으면 null). */
@@ -64,7 +65,7 @@ public final class Ota {
         c.setConnectTimeout(TIMEOUT);
         c.setReadTimeout(TIMEOUT);
         c.setInstanceFollowRedirects(true);
-        c.setRequestProperty("User-Agent", "MINI-Carplay-HUD-Installer");
+        c.setRequestProperty("User-Agent", "MINI-Carplay-HUD-AndroidAuto");
         c.setRequestProperty("Accept", "application/vnd.github+json");
         return c;
     }

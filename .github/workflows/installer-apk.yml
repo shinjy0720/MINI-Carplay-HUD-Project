@@ -43,12 +43,12 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon :app:assembleRelease
           mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk "out/MINI-CarPlay-HUD-Installer-v1.0.${GITHUB_RUN_NUMBER}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "out/MINI-Carplay-HUD-AndroidAuto-v1.0.${GITHUB_RUN_NUMBER}.apk"
           sha256sum out/*.apk | tee out/SHA256SUMS-apk.txt
 
       - uses: actions/upload-artifact@v4
         with:
-          name: MINI-CarPlay-HUD-Installer-apk
+          name: MINI-Carplay-HUD-AndroidAuto-apk
           path: installer/out/*
 
       - name: Attach to release

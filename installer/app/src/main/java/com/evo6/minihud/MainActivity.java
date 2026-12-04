@@ -23,6 +23,7 @@ import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 
+import com.evo6.minihud.core.AaInstallEngine;
 import com.evo6.minihud.core.AaPayload;
 import com.evo6.minihud.core.HuShell;
 import com.evo6.minihud.core.InstallEngine;
@@ -35,7 +36,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 
 /**
- * MINI CarPlay HUD 설치 앱 (안드로이드).
+ * MINI Carplay HUD & Android Auto 설치 앱 (안드로이드).
  *
  * 흐름: 유선/무선 선택 → 헤드유닛 IP·포트 → 연결 →
  *   [설치] 최신 릴리스 OTA 다운로드(SHA-256 검증) → SSH 업로드(바이트 재검증) → 온유닛 설치 → 재부팅 안내
@@ -45,7 +46,7 @@ import java.util.List;
  *
  * 화면: 위쪽 [시작 전 확인]·[연결]은 공통, 그 아래 탭 두 개.
  *   - CarPlay HUD  : HUD 플러그인 릴리스(우리 커스텀 / bugfinderx 원본) + 설치·되돌리기·진단 로그
- *   - Android Auto : NBT-AAD 릴리스(우리 재포장 / Sq00ky 공식) 목록·다운로드
+ *   - Android Auto : NBT-AAD 릴리스(우리 재포장 / Sq00ky 공식) + 설치·재부팅·되돌리기·상태확인
  */
 public class MainActivity extends Activity {
 
@@ -73,7 +74,7 @@ public class MainActivity extends Activity {
     // --- Android Auto 탭 ---
     private RadioGroup aaSourceGroup;
     private Spinner aaReleaseSpinner;
-    private Button btnAaLoad, btnAaDownload, btnAaSave;
+    private Button btnAaLoad, btnAaDownload, btnAaInstall, btnAaReboot, btnAaUninstall, btnAaStatus;
     private volatile List<Ota.Release> aaReleases = new ArrayList<>();
 
     private volatile HuShell hu;        // 열린 세션
@@ -101,17 +102,9 @@ public class MainActivity extends Activity {
 
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
-        head.setGravity(Gravity.BOTTOM);
-        head.addView(title("MINI CarPlay HUD 설치"));
-        TextView by = new TextView(this);
-        by.setText("  Made by 'I LOVE MINI' Musthav");
-        by.setTextColor(ACCENT);
-        by.setTextSize(11f);
-        by.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        by.setPadding(dp(4), 0, 0, dp(3));
-        head.addView(by);
-        View filler = new View(this);
-        head.addView(filler, new LinearLayout.LayoutParams(0, dp(1), 1f));
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView appTitle = title("MINI Carplay HUD & Android Auto");
+        head.addView(appTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         // 연결 상태 표시 원 (빨강=끊김, 초록=연결)
         connDot = new View(this);
         android.graphics.drawable.GradientDrawable dot = new android.graphics.drawable.GradientDrawable();
@@ -123,6 +116,12 @@ public class MainActivity extends Activity {
         connDot.setLayoutParams(dlp);
         head.addView(connDot);
         col.addView(head);
+        TextView by = new TextView(this);
+        by.setText("Made by 'I LOVE MINI' Musthav");
+        by.setTextColor(ACCENT);
+        by.setTextSize(11f);
+        by.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        col.addView(by);
         subView = sub(SUB_HUD);
         col.addView(subView);
 
@@ -268,7 +267,7 @@ public class MainActivity extends Activity {
     }
 
     private static final String SUB_HUD = "CarPlay 길안내를 계기판·HUD에 표시하는 플러그인을 설치합니다. MINI 전용 · iDrive5/6, 아날로그/디지털 계기판 공용.";
-    private static final String SUB_AA = "NBT Evo 에서 Android Auto 를 쓰게 해주는 NBT-AAD 릴리스를 보고 받습니다. 길안내는 계기판·HUD 에도 표시됩니다.";
+    private static final String SUB_AA = "NBT Evo 에서 Android Auto 를 쓰게 해주는 NBT-AAD 를 설치합니다. 길안내는 계기판·HUD 에도 표시됩니다. MINI 전용 · iDrive6.";
 
     /** 탭 바: [CarPlay HUD] [Android Auto]. */
     private View buildTabBar() {
@@ -324,18 +323,29 @@ public class MainActivity extends Activity {
         setReleaseNames(aaReleaseSpinner, new String[]{"(릴리스 불러오기를 누르세요)"});
         a1.addView(aaReleaseSpinner);
         btnAaLoad = button("릴리스 불러오기", CARD2, v -> onAaLoadReleases());
-        btnAaDownload = button("다운로드 (캐시)", CARD2, v -> onAaDownload(false));
-        btnAaSave = button("다운로드 폴더에 저장 (zip)", CARD2, v -> onAaDownload(true));
+        btnAaDownload = button("미리 받기 (캐시)", CARD2, v -> onAaDownload());
         a1.addView(btnAaLoad);
         a1.addView(btnAaDownload);
-        a1.addView(btnAaSave);
-        a1.addView(sub("다운로드(캐시)는 앱 안에 받아 둡니다. '다운로드 폴더에 저장'은 nbt-aad · pf_aa · 플러그인 5개를 zip 하나로 폰의 다운로드 폴더에 저장합니다. 공식 소스는 GitHub 가 기록한 SHA-256 으로, 우리 커스텀은 SHA256SUMS 로 검증합니다."));
+        a1.addView(sub("인터넷 될 때 미리 받아두면, 차에서 인터넷 없이도(무선 OBD) 바로 설치됩니다. 공식은 GitHub 가 기록한 SHA-256, 우리 커스텀은 SHA256SUMS 로 검증합니다."));
         aaPane.addView(a1);
+
+        LinearLayout a3 = card();
+        a3.addView(sectionLabel("동작"));
+        btnAaInstall = button("Android Auto 설치", OK, v -> onAaInstall());
+        btnAaReboot = button("헤드유닛 재부팅", ACCENT, v -> onReboot());
+        btnAaUninstall = button("되돌리기 (제거)", WARN, v -> onAaUninstall());
+        btnAaStatus = button("상태확인", CARD2, v -> onAaStatus());
+        a3.addView(btnAaInstall);
+        a3.addView(btnAaReboot);
+        a3.addView(btnAaUninstall);
+        a3.addView(btnAaStatus);
+        a3.addView(sub("설치·업데이트 후 재부팅해야 iDrive 의 미디어/라디오 메뉴에 Android Auto 가 나타납니다. 업데이트 때 이전 버전은 헤드유닛에 백업(.old)으로 남습니다."));
+        aaPane.addView(a3);
 
         LinearLayout a2 = card();
         a2.addView(sectionLabel("알아둘 것"));
-        a2.addView(sub("· 헤드유닛 설치 버튼은 다음 단계에서 추가됩니다. 지금은 릴리스 확인과 다운로드만 됩니다."));
         a2.addView(sub("· Android Auto 를 쓰려면 코딩이 필요합니다: 3000 HMI 의 REMOTE_HMI · A4A · A4A_REMOTE_APS → aktiv. 무선은 Wi-Fi Direct 항목도 필요합니다(원본 coding-requirements.md 참고)."));
+        a2.addView(sub("· 처음 쓸 때는 폰을 차에 블루투스로 새로 페어링해야 하는 경우가 많습니다. AAIdrive 앱이 깔려 있으면 지우세요."));
         a2.addView(sub("· 원본은 Supra/BMW 기준이며 MINI 는 공식 검증 대상이 아닙니다. NBT-AAD 는 PolyForm Noncommercial 1.0.0 (무료·판매 금지)."));
         aaPane.addView(a2);
     }
@@ -508,20 +518,68 @@ public class MainActivity extends Activity {
         return Ota.fetchLatest(src, this::log);
     }
 
-    /** 선택한 AA 릴리스를 캐시에 받는다. toDownloads 면 zip 으로 묶어 다운로드 폴더에도 저장. */
-    private void onAaDownload(final boolean toDownloads) {
+    /** 선택한 AA 릴리스의 androidauto/ 폴더(캐시에 없으면 받아서 저장). */
+    private File ensureAaPayload(Ota.Source src) throws Exception {
+        return AaPayload.ensure(pickAaRelease(src), src, new File(getFilesDir(), "cache"), this::log);
+    }
+
+    private void onAaDownload() {
         if (busy) return;
         final Ota.Source src = aaSource();
-        bg("AA 다운로드", () -> {
-            Ota.Release r = pickAaRelease(src);
-            File dir = AaPayload.ensure(r, src, new File(getFilesDir(), "cache"), this::log);
-            if (toDownloads) {
-                String name = "MINI-AndroidAuto-" + safeTag(r.tag) + (src == Ota.Source.AA_OFFICIAL ? "-official" : "-mini") + ".zip";
-                String where = saveToDownloads(name, "application/zip", AaPayload.zipFolder(dir));
-                log("· 저장됨: " + where);
-            } else {
-                log("· 다운로드 완료: " + r.tag + " (앱 안에 보관)");
-            }
+        bg("AA 미리받기", () -> {
+            ensureAaPayload(src);
+            log("· 미리 받기 완료 — 이제 인터넷 없이도 설치할 수 있습니다.");
+        });
+    }
+
+    private void onAaInstall() {
+        if (busy) return;
+        if (!ck1.isChecked() || !ck2.isChecked()) { log("· 시작 전 확인 두 항목에 모두 체크하세요."); return; }
+        final Ota.Source src = aaSource();
+        final String typed = ipField.getText().toString().trim();
+        final int port = parsePort();
+        final int mode = selectedMode();
+        final String pw = passField.getText().toString();
+        bg("AA 설치", () -> {
+            File aa = ensureAaPayload(src);
+            String ip = resolveIp(typed, mode, port, pw);
+            connect(ip, port, mode, pw);
+            boolean ok = new AaInstallEngine(hu, aa, this::log).install();
+            if (ok) log("· Android Auto 설치 완료. '헤드유닛 재부팅'을 누르면 미디어/라디오 메뉴에 Android Auto 가 나타납니다.");
+            else log("· 설치가 완료되지 않았습니다. 로그를 확인하세요(중간에 실패하면 이전 상태로 되돌려 둡니다).");
+        });
+    }
+
+    private void onAaUninstall() {
+        if (busy) return;
+        final Ota.Source src = aaSource();
+        final String typed = ipField.getText().toString().trim();
+        final int port = parsePort();
+        final int mode = selectedMode();
+        final String pw = passField.getText().toString();
+        bg("AA 되돌리기", () -> {
+            // 옛 버전 방화벽 복구에 pf_aa 가 필요할 수 있어 선택 릴리스를 받아 두되, 못 받아도(오프라인) 진행
+            File aa = null;
+            try { aa = ensureAaPayload(src); } catch (Exception e) { log("· (릴리스를 받지 못해 설치 파일 없이 진행: " + e.getMessage() + ")"); }
+            String ip = resolveIp(typed, mode, port, pw);
+            connect(ip, port, mode, pw);
+            if (new AaInstallEngine(hu, aa, this::log).uninstall())
+                log("· Android Auto 제거 완료. '헤드유닛 재부팅'으로 iDrive 메뉴에서도 사라집니다.");
+        });
+    }
+
+    private void onAaStatus() {
+        if (busy) return;
+        final String typed = ipField.getText().toString().trim();
+        final int port = parsePort();
+        final int mode = selectedMode();
+        final String pw = passField.getText().toString();
+        bg("AA 상태", () -> {
+            String ip = resolveIp(typed, mode, port, pw);
+            connect(ip, port, mode, pw);
+            log("· Android Auto 상태:");
+            for (String ln : new AaInstallEngine(hu, null, this::log).status().split("\n"))
+                if (!ln.isEmpty()) log("  │ " + ln);
         });
     }
 
@@ -761,10 +819,12 @@ public class MainActivity extends Activity {
     private void refreshButtons() {
         runOnUiThread(() -> {
             boolean ready = ck1.isChecked() && ck2.isChecked() && !busy;
-            btnInstall.setEnabled(ready);
-            btnInstall.setAlpha(ready ? 1f : 0.5f);
+            for (Button b : new Button[]{btnInstall, btnAaInstall}) {
+                b.setEnabled(ready);
+                b.setAlpha(ready ? 1f : 0.5f);
+            }
             for (Button b : new Button[]{btnConnect, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch, btnLogOn, btnLogGetOem, btnLogGetCp,
-                    btnAaLoad, btnAaDownload, btnAaSave}) {
+                    btnAaLoad, btnAaDownload, btnAaReboot, btnAaUninstall, btnAaStatus}) {
                 b.setEnabled(!busy);
                 b.setAlpha(busy ? 0.5f : 1f);
             }

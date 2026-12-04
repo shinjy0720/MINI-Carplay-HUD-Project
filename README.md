@@ -1,7 +1,7 @@
-# MINI CarPlay HUD Project
+# MINI Carplay HUD & Android Auto
 
-BMW/MINI **NBT Evo** 차량에 아이폰 CarPlay 길안내를 계기판/HUD에 그려주는 플러그인
-(`nbtevo-carplay-advanced` 기반)을, **한 번에 설치해 주는 앱**(PC + Android)과 그 **설치 payload 릴리스**를 담는 저장소입니다.
+BMW/MINI **NBT Evo** 차량에 ① 아이폰 CarPlay 길안내를 계기판/HUD에 그려주는 플러그인(`nbtevo-carplay-advanced` 기반)과
+② Android Auto(NBT-AAD, 길안내 계기판·HUD 표시 포함)를 **한 번에 설치해 주는 앱**(PC + Android)과 그 **설치 payload 릴리스**를 담는 저장소입니다.
 
 - 대상: **MINI** (NBT Evo, iDrive 5·6 구분 없이 / 아날로그·디지털 계기판 구분 없이)
 - 설치 범위: **HUD 길안내(turn-by-turn) 전용** — HMI 코드 패치가 없어 세대·빌드에 상관없이 설치됩니다. 계기판 종류는 플러그인이 실행 중 자동 감지합니다.
@@ -61,12 +61,16 @@ SSH/재부팅/UI는 자매 프로젝트(안심주행 패처)의 검증된 코드
 | 탭 | 릴리스 소스 | 지금 되는 것 |
 |---|---|---|
 | CarPlay HUD | 우리 커스텀(`v*` 태그) / bugfinderx 원본 | 목록·다운로드·설치·되돌리기·진단 로그 |
-| Android Auto | 우리 커스텀(`aa-*` 태그) / [Sq00ky 공식](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/releases) | 목록·다운로드(캐시)·다운로드 폴더에 zip 저장 |
+| Android Auto | 우리 커스텀(`aa-*` 태그) / [Sq00ky 공식](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/releases) | 목록·미리 받기·설치·재부팅·되돌리기·상태확인 |
 
 - **공식**: 릴리스 자산 `nbt-aad` + `Releases.zip`(+ `pf_aa`)을 각각 받아 GitHub 가 기록한 SHA-256 으로 검증합니다.
 - **우리 커스텀**: `Repack Android Auto (NBT-AAD) -> release` 워크플로가 공식 릴리스를 그대로(재빌드 없이) `mini-aa-payload-<태그>.zip` + `SHA256SUMS.txt` 로 묶어 `aa-<태그>` 릴리스로 발행합니다. Actions 에서 태그를 넣고(비우면 최신 정식) 실행하세요. `aa-` 릴리스는 HUD 탭 목록에 나오지 않습니다.
 - payload 모양(두 소스 공통): `androidauto/nbt-aad`, `androidauto/pf_aa`, `androidauto/plugin/`(libNbtAad.so, NbtAad.manifest, NbtAad.xml, NbtAad_ALL_Texts.zip, NbtAad_ALL_Images.zip), `VERSION.txt`.
-- 헤드유닛 설치 기능은 아직 없습니다(다음 단계). NBT-AAD 는 PolyForm Noncommercial 1.0.0 — 무료 배포만 가능.
+- **설치**(`AaInstallEngine`): 공식 install.md / updating.md 의 손 설치를 그대로 자동화합니다 — 실행 중이면 멈춤 → 쓰기 모드 → `nbt-aad` 를 `/opt/aa/`, 플러그인 5개를 `/opt/hmi/ID5/data/ro/Plugins/NbtAad/` 로(업로드·복사 모두 바이트 검증). 이전 버전은 `/opt/aa/nbt-aad.old`, `/opt/aa/NbtAad.old` 로 남기고, 중간에 실패하면 이전 버전으로 되돌립니다. NBTApps 로 이미 설치돼 있으면 중단합니다. 차량 제조사 설정이 없으면 `mini` 로 둡니다. 설치 후 **재부팅**해야 미디어/라디오 메뉴에 나타납니다.
+- **방화벽(PF) 규칙**: 최신 nbt-aad 는 첫 실행 때 스스로 설치합니다. `pf_aa` 가 든 옛 릴리스면 설치 때 `pf_aa --install`.
+- **되돌리기(제거)**: 방화벽 규칙을 먼저 원래대로(`nbt-aad --pf-uninstall`, 옛 버전은 `pf_aa --uninstall`) → 플러그인·`/opt/aa`·`/var/opt/aa` 삭제. 규칙을 되돌릴 수 없으면 아무것도 지우지 않고 멈춥니다.
+- **상태확인**: 설치 여부·버전·플러그인 개수·실행 여부·마지막 실행 Build.
+- 실차 검증 전입니다. NBT-AAD 는 PolyForm Noncommercial 1.0.0 — 무료 배포만 가능.
 
 ## 라이선스 / 크레딧
 

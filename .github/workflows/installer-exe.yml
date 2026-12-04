@@ -38,6 +38,7 @@ jobs:
             installer/core/src/main/java/com/evo6/minihud/core/HuShell.java \
             installer/core/src/main/java/com/evo6/minihud/core/InstallEngine.java \
             installer/core/src/main/java/com/evo6/minihud/core/AaPayload.java \
+            installer/core/src/main/java/com/evo6/minihud/core/AaInstallEngine.java \
             installer/desktop/src/main/java/com/evo6/minihud/desktop/DesktopNet.java \
             installer/desktop/src/main/java/com/evo6/minihud/desktop/DesktopMain.java
 
@@ -54,7 +55,7 @@ jobs:
         run: |
           APPVER="1.0.$GITHUB_RUN_NUMBER"
           jpackage --type app-image \
-            --name "MINI-CarPlay-HUD-Installer" \
+            --name "MINI-Carplay-HUD-AndroidAuto" \
             --app-version "$APPVER" \
             --vendor "I Love Mini" \
             --input build/input \
@@ -68,15 +69,15 @@ jobs:
         shell: bash
         run: |
           cd build/out
-          7z a -r "../../MINI-CarPlay-HUD-Installer-win64-v1.0.${GITHUB_RUN_NUMBER}.zip" "MINI-CarPlay-HUD-Installer"
+          7z a -r "../../MINI-Carplay-HUD-AndroidAuto-win64-v1.0.${GITHUB_RUN_NUMBER}.zip" "MINI-Carplay-HUD-AndroidAuto"
           cd ../..
-          sha256sum MINI-CarPlay-HUD-Installer-win64-*.zip | tee SHA256SUMS-win.txt
+          sha256sum MINI-Carplay-HUD-AndroidAuto-win64-*.zip | tee SHA256SUMS-win.txt
 
       - uses: actions/upload-artifact@v4
         with:
-          name: MINI-CarPlay-HUD-Installer-windows
+          name: MINI-Carplay-HUD-AndroidAuto-windows
           path: |
-            MINI-CarPlay-HUD-Installer-win64-*.zip
+            MINI-Carplay-HUD-AndroidAuto-win64-*.zip
             SHA256SUMS-win.txt
 
       - name: Attach to release
@@ -85,5 +86,5 @@ jobs:
         with:
           tag_name: ${{ github.event.release.tag_name }}
           files: |
-            MINI-CarPlay-HUD-Installer-win64-*.zip
+            MINI-Carplay-HUD-AndroidAuto-win64-*.zip
             SHA256SUMS-win.txt

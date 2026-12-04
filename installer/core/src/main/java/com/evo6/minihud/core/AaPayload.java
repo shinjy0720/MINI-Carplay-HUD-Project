@@ -133,27 +133,6 @@ public final class AaPayload {
         return new File(base, ".done").isFile();
     }
 
-    /** androidauto/ 폴더를 하나의 zip(androidauto/…)으로 묶는다 — 사용자가 직접 보관·수동 설치할 때. */
-    public static byte[] zipFolder(File dir) throws IOException {
-        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
-        try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(bos)) {
-            addRec(zos, dir, "androidauto/");
-        }
-        return bos.toByteArray();
-    }
-
-    private static void addRec(java.util.zip.ZipOutputStream zos, File f, String path) throws IOException {
-        File[] ch = f.listFiles();
-        if (ch == null) return;
-        java.util.Arrays.sort(ch);
-        for (File c : ch) {
-            if (c.isDirectory()) { addRec(zos, c, path + c.getName() + "/"); continue; }
-            zos.putNextEntry(new ZipEntry(path + c.getName()));
-            zos.write(java.nio.file.Files.readAllBytes(c.toPath()));
-            zos.closeEntry();
-        }
-    }
-
     // ---------------------------------------------------------------- 유틸
 
     static String safe(String t) { return t == null ? "latest" : t.replaceAll("[^A-Za-z0-9._-]", "_"); }
