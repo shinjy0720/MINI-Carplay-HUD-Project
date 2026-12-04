@@ -23,6 +23,7 @@ import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 
+import com.evo6.minihud.core.AaPayload;
 import com.evo6.minihud.core.HuShell;
 import com.evo6.minihud.core.InstallEngine;
 import com.evo6.minihud.core.Ota;
@@ -41,6 +42,10 @@ import java.util.List;
  *   [되돌리기] uninstall, [재부팅], [상태확인]
  *
  * 앱은 그대로 두고 설치파일만 매번 GitHub 최신 릴리스에서 받는다(OTA).
+ *
+ * 화면: 위쪽 [시작 전 확인]·[연결]은 공통, 그 아래 탭 두 개.
+ *   - CarPlay HUD  : HUD 플러그인 릴리스(우리 커스텀 / bugfinderx 원본) + 설치·되돌리기·진단 로그
+ *   - Android Auto : NBT-AAD 릴리스(우리 재포장 / Sq00ky 공식) 목록·다운로드
  */
 public class MainActivity extends Activity {
 
@@ -58,6 +63,18 @@ public class MainActivity extends Activity {
     private RadioGroup sourceGroup;
     private View connDot;
     private volatile List<Ota.Release> releases = new ArrayList<>();
+
+    // --- 탭 ---
+    private static final int TAB_HUD = 0, TAB_AA = 1;
+    private Button tabHud, tabAa;
+    private LinearLayout hudPane, aaPane;
+    private TextView subView;
+
+    // --- Android Auto 탭 ---
+    private RadioGroup aaSourceGroup;
+    private Spinner aaReleaseSpinner;
+    private Button btnAaLoad, btnAaDownload, btnAaSave;
+    private volatile List<Ota.Release> aaReleases = new ArrayList<>();
 
     private volatile HuShell hu;        // 열린 세션
     private volatile boolean busy;
@@ -106,7 +123,8 @@ public class MainActivity extends Activity {
         connDot.setLayoutParams(dlp);
         head.addView(connDot);
         col.addView(head);
-        col.addView(sub("CarPlay 길안내를 계기판·HUD에 표시하는 플러그인을 설치합니다. MINI 전용 · iDrive5/6, 아날로그/디지털 계기판 공용."));
+        subView = sub(SUB_HUD);
+        col.addView(subView);
 
         // --- 시작 전 확인 ---
         LinearLayout c1 = card();
@@ -154,6 +172,14 @@ public class MainActivity extends Activity {
         c2.addView(btnConnect);
         col.addView(c2);
 
+        // --- 탭 바 (공통 영역 아래) ---
+        col.addView(buildTabBar());
+        hudPane = vbox();
+        aaPane = vbox();
+        col.addView(hudPane);
+        col.addView(aaPane);
+
+        // ================= CarPlay HUD 탭 =================
         // --- 설치 버전 ---
         LinearLayout c3 = card();
         c3.addView(sectionLabel("설치 버전 (릴리스)"));
@@ -177,7 +203,7 @@ public class MainActivity extends Activity {
         btnPrefetch = button("미리 받기 (캐시)", CARD2, v -> onPrefetch());
         c3.addView(btnPrefetch);
         c3.addView(sub("인터넷 될 때 미리 받아두면, 차에서 인터넷 없이도(무선 OBD) 바로 설치됩니다."));
-        col.addView(c3);
+        hudPane.addView(c3);
 
         // --- 동작 ---
         LinearLayout c4 = card();
@@ -190,7 +216,7 @@ public class MainActivity extends Activity {
         c4.addView(btnReboot);
         c4.addView(btnUninstall);
         c4.addView(btnStatus);
-        col.addView(c4);
+        hudPane.addView(c4);
 
         // --- 진단 로그 (풀레이아웃 분석용) ---
         LinearLayout c6 = card();
@@ -202,7 +228,10 @@ public class MainActivity extends Activity {
         c6.addView(btnLogOn);
         c6.addView(btnLogGetOem);
         c6.addView(btnLogGetCp);
-        col.addView(c6);
+        hudPane.addView(c6);
+
+        // ================= Android Auto 탭 =================
+        buildAaPane();
 
         // --- 진행 로그 ---
         LinearLayout c5 = card();
@@ -233,8 +262,82 @@ public class MainActivity extends Activity {
         setContentView(withScrollbar(root));   // 메인 화면에도 파란 스크롤바 고정
         startConnPoll();
         loadPrefs();
+        selectTab(getSharedPreferences("minihud", MODE_PRIVATE).getInt("tab", TAB_HUD));
         log("준비됨. 연결 방식(유선/무선)을 고르고 '연결 / 상태확인'을 누르세요. IP는 비워두면 자동으로 찾습니다(유선=고정 IP, 무선=스캔).");
         refreshButtons();
+    }
+
+    private static final String SUB_HUD = "CarPlay 길안내를 계기판·HUD에 표시하는 플러그인을 설치합니다. MINI 전용 · iDrive5/6, 아날로그/디지털 계기판 공용.";
+    private static final String SUB_AA = "NBT Evo 에서 Android Auto 를 쓰게 해주는 NBT-AAD 릴리스를 보고 받습니다. 길안내는 계기판·HUD 에도 표시됩니다.";
+
+    /** 탭 바: [CarPlay HUD] [Android Auto]. */
+    private View buildTabBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = dp(14);
+        bar.setLayoutParams(blp);
+        tabHud = button("CarPlay HUD", CARD2, v -> selectTab(TAB_HUD));
+        tabAa = button("Android Auto", CARD2, v -> selectTab(TAB_AA));
+        for (Button t : new Button[]{tabHud, tabAa}) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.topMargin = 0;
+            lp.rightMargin = t == tabHud ? dp(4) : 0;
+            lp.leftMargin = t == tabAa ? dp(4) : 0;
+            t.setLayoutParams(lp);
+            bar.addView(t);
+        }
+        return bar;
+    }
+
+    private void selectTab(int tab) {
+        boolean aa = tab == TAB_AA;
+        hudPane.setVisibility(aa ? View.GONE : View.VISIBLE);
+        aaPane.setVisibility(aa ? View.VISIBLE : View.GONE);
+        tabHud.setBackgroundColor(aa ? CARD2 : ACCENT);
+        tabAa.setBackgroundColor(aa ? ACCENT : CARD2);
+        tabHud.setTextColor(0xFFFFFFFF);
+        tabAa.setTextColor(0xFFFFFFFF);
+        subView.setText(aa ? SUB_AA : SUB_HUD);
+        getSharedPreferences("minihud", MODE_PRIVATE).edit().putInt("tab", aa ? TAB_AA : TAB_HUD).apply();
+    }
+
+    private void buildAaPane() {
+        LinearLayout a1 = card();
+        a1.addView(sectionLabel("Android Auto 버전 (릴리스)"));
+        a1.addView(sub("소스를 고르고 '릴리스 불러오기'를 누르면 버전 목록이 나옵니다. 맨 위가 최신이고, [프리릴리스]는 시험판입니다."));
+        aaSourceGroup = new RadioGroup(this);
+        aaSourceGroup.setOrientation(LinearLayout.HORIZONTAL);
+        RadioButton rbAaOurs = radio("우리 커스텀");
+        RadioButton rbAaOfficial = radio("Sq00ky 공식");
+        rbAaOurs.setId(View.generateViewId());
+        rbAaOfficial.setId(View.generateViewId());
+        aaSourceGroup.addView(rbAaOurs);
+        aaSourceGroup.addView(rbAaOfficial);
+        rbAaOurs.setChecked(true);
+        aaSourceGroup.setOnCheckedChangeListener((g, id) -> {
+            aaReleases = new ArrayList<>();
+            setReleaseNames(aaReleaseSpinner, new String[]{"(릴리스 불러오기를 누르세요)"});
+        });
+        a1.addView(aaSourceGroup);
+        aaReleaseSpinner = new Spinner(this);
+        setReleaseNames(aaReleaseSpinner, new String[]{"(릴리스 불러오기를 누르세요)"});
+        a1.addView(aaReleaseSpinner);
+        btnAaLoad = button("릴리스 불러오기", CARD2, v -> onAaLoadReleases());
+        btnAaDownload = button("다운로드 (캐시)", CARD2, v -> onAaDownload(false));
+        btnAaSave = button("다운로드 폴더에 저장 (zip)", CARD2, v -> onAaDownload(true));
+        a1.addView(btnAaLoad);
+        a1.addView(btnAaDownload);
+        a1.addView(btnAaSave);
+        a1.addView(sub("다운로드(캐시)는 앱 안에 받아 둡니다. '다운로드 폴더에 저장'은 nbt-aad · pf_aa · 플러그인 5개를 zip 하나로 폰의 다운로드 폴더에 저장합니다. 공식 소스는 GitHub 가 기록한 SHA-256 으로, 우리 커스텀은 SHA256SUMS 로 검증합니다."));
+        aaPane.addView(a1);
+
+        LinearLayout a2 = card();
+        a2.addView(sectionLabel("알아둘 것"));
+        a2.addView(sub("· 헤드유닛 설치 버튼은 다음 단계에서 추가됩니다. 지금은 릴리스 확인과 다운로드만 됩니다."));
+        a2.addView(sub("· Android Auto 를 쓰려면 코딩이 필요합니다: 3000 HMI 의 REMOTE_HMI · A4A · A4A_REMOTE_APS → aktiv. 무선은 Wi-Fi Direct 항목도 필요합니다(원본 coding-requirements.md 참고)."));
+        a2.addView(sub("· 원본은 Supra/BMW 기준이며 MINI 는 공식 검증 대상이 아닙니다. NBT-AAD 는 PolyForm Noncommercial 1.0.0 (무료·판매 금지)."));
+        aaPane.addView(a2);
     }
 
     /** 항상 보이는 파란 스크롤바 오버레이로 ScrollView를 감싼다. */
@@ -360,7 +463,9 @@ public class MainActivity extends Activity {
         return Ota.fetchLatest(selectedSource(), this::log);
     }
 
-    private void setReleaseNames(String[] names) {
+    private void setReleaseNames(String[] names) { setReleaseNames(releaseSpinner, names); }
+
+    private void setReleaseNames(Spinner sp, String[] names) {
         ArrayAdapter<String> ad = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, names) {
             @Override public View getView(int pos, View cv, android.view.ViewGroup parent) {
                 TextView t = (TextView) super.getView(pos, cv, parent);
@@ -368,7 +473,56 @@ public class MainActivity extends Activity {
             }
         };
         ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        releaseSpinner.setAdapter(ad);
+        sp.setAdapter(ad);
+    }
+
+    // ------------------------------------------------------------------ Android Auto 탭
+
+    private Ota.Source aaSource() {
+        return aaSourceGroup != null && aaSourceGroup.getChildAt(1) != null
+                && ((RadioButton) aaSourceGroup.getChildAt(1)).isChecked() ? Ota.Source.AA_OFFICIAL : Ota.Source.AA_OURS;
+    }
+
+    private void onAaLoadReleases() {
+        if (busy) return;
+        final Ota.Source src = aaSource();
+        bg("AA 릴리스", () -> {
+            log("· Android Auto 릴리스 (" + (src == Ota.Source.AA_OFFICIAL ? "Sq00ky 공식" : "우리 커스텀") + ")");
+            List<Ota.Release> rs = Ota.listReleases(src, this::log);
+            this.aaReleases = rs;
+            final String[] names = new String[Math.max(1, rs.size())];
+            if (rs.isEmpty()) names[0] = src == Ota.Source.AA_OURS ? "(우리 AA 릴리스 없음 — 공식을 고르세요)" : "(릴리스 없음)";
+            else for (int i = 0; i < rs.size(); i++) names[i] = rs.get(i).label() + (i == 0 ? "  (최신)" : "");
+            runOnUiThread(() -> setReleaseNames(aaReleaseSpinner, names));
+        });
+    }
+
+    private Ota.Release pickAaRelease(Ota.Source src) throws Exception {
+        List<Ota.Release> rs = aaReleases;
+        int idx = aaReleaseSpinner != null ? aaReleaseSpinner.getSelectedItemPosition() : -1;
+        if (rs != null && idx >= 0 && idx < rs.size()) {
+            log("· 선택한 릴리스: " + rs.get(idx).tag);
+            return rs.get(idx);
+        }
+        log("· 선택된 릴리스가 없어 최신 릴리스를 받습니다.");
+        return Ota.fetchLatest(src, this::log);
+    }
+
+    /** 선택한 AA 릴리스를 캐시에 받는다. toDownloads 면 zip 으로 묶어 다운로드 폴더에도 저장. */
+    private void onAaDownload(final boolean toDownloads) {
+        if (busy) return;
+        final Ota.Source src = aaSource();
+        bg("AA 다운로드", () -> {
+            Ota.Release r = pickAaRelease(src);
+            File dir = AaPayload.ensure(r, src, new File(getFilesDir(), "cache"), this::log);
+            if (toDownloads) {
+                String name = "MINI-AndroidAuto-" + safeTag(r.tag) + (src == Ota.Source.AA_OFFICIAL ? "-official" : "-mini") + ".zip";
+                String where = saveToDownloads(name, "application/zip", AaPayload.zipFolder(dir));
+                log("· 저장됨: " + where);
+            } else {
+                log("· 다운로드 완료: " + r.tag + " (앱 안에 보관)");
+            }
+        });
     }
 
     private void onInstall() {
@@ -434,11 +588,15 @@ public class MainActivity extends Activity {
 
     /** 로그를 다운로드 폴더에 저장(가능하면), 아니면 앱 폴더에. 사용자용 위치 문자열 반환. */
     private String saveLog(byte[] data, String prefix) throws Exception {
-        String name = prefix + "-hud-" + System.currentTimeMillis() + ".log";
+        return saveToDownloads(prefix + "-hud-" + System.currentTimeMillis() + ".log", "text/plain", data);
+    }
+
+    /** 파일을 다운로드 폴더에 저장(가능하면), 아니면 앱 폴더에. 사용자용 위치 문자열 반환. */
+    private String saveToDownloads(String name, String mime, byte[] data) throws Exception {
         if (android.os.Build.VERSION.SDK_INT >= 29) {
             android.content.ContentValues cv = new android.content.ContentValues();
             cv.put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name);
-            cv.put(android.provider.MediaStore.Downloads.MIME_TYPE, "text/plain");
+            cv.put(android.provider.MediaStore.Downloads.MIME_TYPE, mime);
             cv.put(android.provider.MediaStore.Downloads.IS_PENDING, 1);
             android.net.Uri col = android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI;
             android.net.Uri uri = getContentResolver().insert(col, cv);
@@ -452,7 +610,7 @@ public class MainActivity extends Activity {
                 return "다운로드/" + name;
             }
         }
-        File dir = new File(getExternalFilesDir(null), "logs");
+        File dir = new File(getExternalFilesDir(null), name.endsWith(".log") ? "logs" : "downloads");
         //noinspection ResultOfMethodCallIgnored
         dir.mkdirs();
         File f = new File(dir, name);
@@ -605,7 +763,8 @@ public class MainActivity extends Activity {
             boolean ready = ck1.isChecked() && ck2.isChecked() && !busy;
             btnInstall.setEnabled(ready);
             btnInstall.setAlpha(ready ? 1f : 0.5f);
-            for (Button b : new Button[]{btnConnect, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch, btnLogOn, btnLogGetOem, btnLogGetCp}) {
+            for (Button b : new Button[]{btnConnect, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch, btnLogOn, btnLogGetOem, btnLogGetCp,
+                    btnAaLoad, btnAaDownload, btnAaSave}) {
                 b.setEnabled(!busy);
                 b.setAlpha(busy ? 0.5f : 1f);
             }

@@ -1,5 +1,6 @@
 package com.evo6.minihud.desktop;
 
+import com.evo6.minihud.core.AaPayload;
 import com.evo6.minihud.core.HuShell;
 import com.evo6.minihud.core.InstallEngine;
 import com.evo6.minihud.core.Ota;
@@ -17,6 +18,8 @@ import java.util.List;
  *
  * 안드로이드판과 동일한 흐름: 유선/무선 선택 → IP·포트 → 연결 →
  *   설치(OTA 다운로드+검증 → SSH 업로드+재검증 → 온유닛 설치) / 되돌리기 / 재부팅 / 상태확인.
+ *
+ * 화면: [시작 전 확인]·[연결]은 공통, 그 아래 탭 두 개(CarPlay HUD / Android Auto), 맨 아래 진행 로그.
  */
 public class DesktopMain {
 
@@ -37,6 +40,14 @@ public class DesktopMain {
     private JComboBox<String> releaseCombo;
     private JRadioButton rbSrcOurs, rbSrcUp;
     private volatile List<Ota.Release> releases = new ArrayList<>();
+
+    // --- Android Auto 탭 ---
+    private JRadioButton rbAaOurs, rbAaOfficial;
+    private JComboBox<String> aaReleaseCombo;
+    private JButton btnAaLoad, btnAaDownload, btnAaSave;
+    private volatile List<Ota.Release> aaReleases = new ArrayList<>();
+    private JLabel subLabel;
+    private JTabbedPane tabs;
     private volatile HuShell hu;
     private volatile boolean busy;
 
@@ -77,7 +88,8 @@ public class DesktopMain {
         head.add(connDot);
         root.add(head);
         new javax.swing.Timer(2500, e -> { HuShell x = hu; connected = x != null && x.alive(); connDot.repaint(); }).start();
-        root.add(sub("CarPlay 길안내를 계기판·HUD에 표시하는 플러그인을 설치합니다. MINI 전용 · iDrive5/6, 아날로그/디지털 계기판 공용."));
+        subLabel = sub(SUB_HUD);
+        root.add(subLabel);
 
         root.add(section("시작 전 확인"));
         ck1 = check("이 작업은 헤드유닛 고장의 위험이 있고, 작업의 책임은 본인에게 있습니다.");
@@ -117,6 +129,17 @@ public class DesktopMain {
         passRow.add(Box.createHorizontalGlue());
         root.add(passRow);
         root.add(sub("아이디는 root 로 자동 접속됩니다. 비밀번호는 한 번 넣으면 기억되어 다음부터 자동으로 들어갑니다."));
+        JPanel connRow = row();
+        btnConnect = button("연결 / 상태확인", ACCENT, e -> onConnectStatus());
+        connRow.add(btnConnect);
+        connRow.add(Box.createHorizontalGlue());
+        root.add(connRow);
+
+        // ================= 탭 =================
+        JPanel hud = pane();
+        JPanel aa = pane();
+        JPanel outer = root;          // 아래 HUD 위젯은 hud 패널에 쌓는다
+        root = hud;
 
         root.add(section("설치 버전 (릴리스)"));
         root.add(sub("소스를 고르고 '릴리스 불러오기'를 누르면 버전 목록이 나옵니다. 맨 위가 최신."));
@@ -146,12 +169,11 @@ public class DesktopMain {
 
         root.add(section("동작"));
         JPanel actions = row();
-        btnConnect = button("연결 / 상태확인", ACCENT, e -> onConnectStatus());
         btnInstall = button("HUD 설치", OK, e -> onInstall());
         btnReboot = button("재부팅", ACCENT, e -> onReboot());
         btnUninstall = button("되돌리기", WARN, e -> onUninstall());
         btnStatus = button("상태확인", CARD, e -> onConnectStatus());
-        actions.add(btnConnect); actions.add(btnInstall); actions.add(btnReboot);
+        actions.add(btnInstall); actions.add(btnReboot);
         actions.add(btnUninstall); actions.add(btnStatus);
         actions.add(Box.createHorizontalGlue());
         root.add(actions);
@@ -165,6 +187,22 @@ public class DesktopMain {
         logRow.add(btnLogOn); logRow.add(btnLogGetOem); logRow.add(btnLogGetCp);
         logRow.add(Box.createHorizontalGlue());
         root.add(logRow);
+
+        buildAaPane(aa);
+        root = outer;
+        tabs = new JTabbedPane();
+        tabs.addTab("CarPlay HUD", hud);
+        tabs.addTab("Android Auto", aa);
+        tabs.setAlignmentX(Component.LEFT_ALIGNMENT);
+        tabs.setBackground(CARD);
+        tabs.setForeground(Color.BLACK);
+        tabs.addChangeListener(e -> {
+            boolean isAa = tabs.getSelectedIndex() == 1;
+            subLabel.setText(subHtml(isAa ? SUB_AA : SUB_HUD));
+            java.util.prefs.Preferences.userRoot().node("minihud-installer").putInt("tab", isAa ? 1 : 0);
+        });
+        root.add(Box.createVerticalStrut(10));
+        root.add(tabs);
 
         root.add(section("진행 로그"));
         logArea = new JTextArea(16, 70);
@@ -195,8 +233,105 @@ public class DesktopMain {
         f.setVisible(true);
 
         loadPrefs();
+        tabs.setSelectedIndex(java.util.prefs.Preferences.userRoot().node("minihud-installer").getInt("tab", 0) == 1 ? 1 : 0);
         log("준비됨. 연결 방식(유선/무선)을 고르고 '연결 / 상태확인'을 누르세요. IP는 비워두면 자동으로 찾습니다(유선=고정 IP, 무선=스캔).");
         refresh();
+    }
+
+    private static final String SUB_HUD = "CarPlay 길안내를 계기판·HUD에 표시하는 플러그인을 설치합니다. MINI 전용 · iDrive5/6, 아날로그/디지털 계기판 공용.";
+    private static final String SUB_AA = "NBT Evo 에서 Android Auto 를 쓰게 해주는 NBT-AAD 릴리스를 보고 받습니다. 길안내는 계기판·HUD 에도 표시됩니다.";
+
+    private void buildAaPane(JPanel root) {
+        root.add(section("Android Auto 버전 (릴리스)"));
+        root.add(sub("소스를 고르고 '릴리스 불러오기'를 누르면 버전 목록이 나옵니다. 맨 위가 최신이고, [프리릴리스]는 시험판입니다."));
+        JPanel srcRow = row();
+        rbAaOurs = radio("우리 커스텀");
+        rbAaOfficial = radio("Sq00ky 공식");
+        ButtonGroup g = new ButtonGroup();
+        g.add(rbAaOurs); g.add(rbAaOfficial);
+        rbAaOurs.setSelected(true);
+        java.awt.event.ActionListener reset = e -> {
+            aaReleases = new ArrayList<>();
+            aaReleaseCombo.removeAllItems();
+            aaReleaseCombo.addItem("(릴리스 불러오기를 누르세요)");
+        };
+        rbAaOurs.addActionListener(reset);
+        rbAaOfficial.addActionListener(reset);
+        srcRow.add(rbAaOurs); srcRow.add(rbAaOfficial);
+        srcRow.add(Box.createHorizontalGlue());
+        root.add(srcRow);
+        JPanel relRow = row();
+        aaReleaseCombo = new JComboBox<>(new String[]{"(릴리스 불러오기를 누르세요)"});
+        aaReleaseCombo.setMaximumSize(new Dimension(420, 30));
+        aaReleaseCombo.setPreferredSize(new Dimension(420, 28));
+        btnAaLoad = button("릴리스 불러오기", CARD, e -> onAaLoadReleases());
+        relRow.add(aaReleaseCombo);
+        relRow.add(Box.createHorizontalStrut(8));
+        relRow.add(btnAaLoad);
+        relRow.add(Box.createHorizontalGlue());
+        root.add(relRow);
+        JPanel dlRow = row();
+        btnAaDownload = button("다운로드 (캐시)", CARD, e -> onAaDownload(false));
+        btnAaSave = button("다운로드 폴더에 저장 (zip)", CARD, e -> onAaDownload(true));
+        dlRow.add(btnAaDownload); dlRow.add(btnAaSave);
+        dlRow.add(Box.createHorizontalGlue());
+        root.add(dlRow);
+        root.add(sub("다운로드(캐시)는 사용자 폴더의 .minihud/cache 에 받아 둡니다. '다운로드 폴더에 저장'은 nbt-aad · pf_aa · 플러그인 5개를 zip 하나로 '다운로드' 폴더에 저장합니다. 공식 소스는 GitHub 가 기록한 SHA-256 으로, 우리 커스텀은 SHA256SUMS 로 검증합니다."));
+
+        root.add(section("알아둘 것"));
+        root.add(sub("· 헤드유닛 설치 버튼은 다음 단계에서 추가됩니다. 지금은 릴리스 확인과 다운로드만 됩니다."));
+        root.add(sub("· Android Auto 를 쓰려면 코딩이 필요합니다: 3000 HMI 의 REMOTE_HMI · A4A · A4A_REMOTE_APS → aktiv. 무선은 Wi-Fi Direct 항목도 필요합니다(원본 coding-requirements.md 참고)."));
+        root.add(sub("· 원본은 Supra/BMW 기준이며 MINI 는 공식 검증 대상이 아닙니다. NBT-AAD 는 PolyForm Noncommercial 1.0.0 (무료·판매 금지)."));
+    }
+
+    private Ota.Source aaSource() { return rbAaOfficial != null && rbAaOfficial.isSelected() ? Ota.Source.AA_OFFICIAL : Ota.Source.AA_OURS; }
+
+    private void onAaLoadReleases() {
+        if (busy) return;
+        final Ota.Source src = aaSource();
+        bg("AA 릴리스", () -> {
+            log("· Android Auto 릴리스 (" + (src == Ota.Source.AA_OFFICIAL ? "Sq00ky 공식" : "우리 커스텀") + ")");
+            List<Ota.Release> rs = Ota.listReleases(src, this::log);
+            this.aaReleases = rs;
+            SwingUtilities.invokeLater(() -> {
+                aaReleaseCombo.removeAllItems();
+                if (rs.isEmpty()) aaReleaseCombo.addItem(src == Ota.Source.AA_OURS ? "(우리 AA 릴리스 없음 — 공식을 고르세요)" : "(릴리스 없음)");
+                else for (int i = 0; i < rs.size(); i++) aaReleaseCombo.addItem(rs.get(i).label() + (i == 0 ? "  (최신)" : ""));
+            });
+        });
+    }
+
+    private Ota.Release pickAaRelease(Ota.Source src) throws Exception {
+        List<Ota.Release> rs = aaReleases;
+        int idx = aaReleaseCombo != null ? aaReleaseCombo.getSelectedIndex() : -1;
+        if (rs != null && idx >= 0 && idx < rs.size()) {
+            log("· 선택한 릴리스: " + rs.get(idx).tag);
+            return rs.get(idx);
+        }
+        log("· 선택된 릴리스가 없어 최신 릴리스를 받습니다.");
+        return Ota.fetchLatest(src, this::log);
+    }
+
+    private void onAaDownload(boolean toDownloads) {
+        if (busy) return;
+        final Ota.Source src = aaSource();
+        bg("AA 다운로드", () -> {
+            Ota.Release r = pickAaRelease(src);
+            File dir = AaPayload.ensure(r, src, new File(System.getProperty("user.home"), ".minihud/cache"), this::log);
+            if (toDownloads) {
+                File out = new File(downloadsDir(), "MINI-AndroidAuto-" + safeTag(r.tag)
+                        + (src == Ota.Source.AA_OFFICIAL ? "-official" : "-mini") + ".zip");
+                Files.write(out.toPath(), AaPayload.zipFolder(dir));
+                log("· 저장됨: " + out.getAbsolutePath());
+            } else {
+                log("· 다운로드 완료: " + r.tag + " → " + dir.getAbsolutePath());
+            }
+        });
+    }
+
+    private static File downloadsDir() {
+        File dir = new File(System.getProperty("user.home"), "Downloads");
+        return dir.isDirectory() ? dir : new File(System.getProperty("user.home"));
     }
 
     // ------------------------------------------------------------------ 동작
@@ -340,9 +475,7 @@ public class DesktopMain {
             String ip = resolveIp(typed, port(), pw);
             connect(ip, port(), pw);
             byte[] data = new InstallEngine(hu, null, this::log).fetchLog(scenario);
-            File dir = new File(System.getProperty("user.home"), "Downloads");
-            if (!dir.isDirectory()) dir = new File(System.getProperty("user.home"));
-            File f = new File(dir, prefix + "-hud-" + System.currentTimeMillis() + ".log");
+            File f = new File(downloadsDir(), prefix + "-hud-" + System.currentTimeMillis() + ".log");
             try (java.io.OutputStream os = new java.io.FileOutputStream(f)) { os.write(data); }
             log("· [" + scenario + "] 로그 저장됨: " + f.getAbsolutePath());
             log("· 이 파일을 채팅에 올려주세요.");
@@ -435,7 +568,8 @@ public class DesktopMain {
         SwingUtilities.invokeLater(() -> {
             boolean ready = ck1.isSelected() && ck2.isSelected() && !busy;
             btnInstall.setEnabled(ready);
-            for (JButton b : new JButton[]{btnConnect, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch, btnLogOn, btnLogGetOem, btnLogGetCp}) b.setEnabled(!busy);
+            for (JButton b : new JButton[]{btnConnect, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch, btnLogOn, btnLogGetOem, btnLogGetCp,
+                    btnAaLoad, btnAaDownload, btnAaSave}) b.setEnabled(!busy);
         });
     }
 
@@ -448,7 +582,9 @@ public class DesktopMain {
 
     // --- 위젯 ---
     private JLabel title(String s) { JLabel l = new JLabel(s); l.setForeground(TEXT); l.setFont(l.getFont().deriveFont(Font.BOLD, 20f)); l.setAlignmentX(Component.LEFT_ALIGNMENT); return l; }
-    private JLabel sub(String s) { JLabel l = new JLabel("<html><body style='width:560px'>" + s + "</body></html>"); l.setForeground(SUB); l.setAlignmentX(Component.LEFT_ALIGNMENT); l.setBorder(new EmptyBorder(4, 0, 8, 0)); return l; }
+    private static String subHtml(String s) { return "<html><body style='width:560px'>" + s + "</body></html>"; }
+    private JPanel pane() { JPanel p = new JPanel(); p.setLayout(new BoxLayout(p, BoxLayout.Y_AXIS)); p.setBackground(BG); p.setBorder(new EmptyBorder(4, 10, 10, 10)); return p; }
+    private JLabel sub(String s) { JLabel l = new JLabel(subHtml(s)); l.setForeground(SUB); l.setAlignmentX(Component.LEFT_ALIGNMENT); l.setBorder(new EmptyBorder(4, 0, 8, 0)); return l; }
     private JLabel section(String s) { JLabel l = new JLabel(s); l.setForeground(ACCENT); l.setFont(l.getFont().deriveFont(Font.BOLD, 13f)); l.setAlignmentX(Component.LEFT_ALIGNMENT); l.setBorder(new EmptyBorder(12, 0, 4, 0)); return l; }
     private JLabel label(String s) { JLabel l = new JLabel(s); l.setForeground(TEXT); return l; }
     private JCheckBox check(String s) { JCheckBox c = new JCheckBox(s); c.setForeground(TEXT); c.setBackground(BG); c.setAlignmentX(Component.LEFT_ALIGNMENT); return c; }

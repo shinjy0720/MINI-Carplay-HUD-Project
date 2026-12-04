@@ -22,14 +22,35 @@ public final class Ota {
     public static final String OWNER = "shinjy0720";
     public static final String REPO = "MINI-Carplay-HUD-Project";
 
-    /** 릴리스 요약: 태그 + 이름 + payload zip URL + SHA256SUMS URL. */
+    /** 릴리스 자산 1개: 파일명 + 다운로드 URL + GitHub 가 계산해 둔 sha256(없으면 null). */
+    public static final class Asset {
+        public final String name, url, sha256;
+        Asset(String name, String url, String sha256) { this.name = name; this.url = url; this.sha256 = sha256; }
+    }
+
+    /** 릴리스 요약: 태그 + 이름 + payload zip URL + SHA256SUMS URL (+ 전체 자산 목록, 프리릴리스 여부). */
     public static final class Release {
         public final String tag, name, payloadUrl, sumsUrl;
+        public final boolean prerelease;
+        public final List<Asset> assets;
         Release(String tag, String name, String payloadUrl, String sumsUrl) {
-            this.tag = tag; this.name = name; this.payloadUrl = payloadUrl; this.sumsUrl = sumsUrl;
+            this(tag, name, payloadUrl, sumsUrl, false, new ArrayList<>());
         }
-        /** 화면 표시용: 릴리스 이름이 있으면 그대로, 없으면 태그. */
-        public String label() { return name != null && !name.isEmpty() ? name : (tag != null ? tag : "(이름 없음)"); }
+        Release(String tag, String name, String payloadUrl, String sumsUrl, boolean prerelease, List<Asset> assets) {
+            this.tag = tag; this.name = name; this.payloadUrl = payloadUrl; this.sumsUrl = sumsUrl;
+            this.prerelease = prerelease; this.assets = assets;
+        }
+        /** 화면 표시용: 릴리스 이름이 있으면 그대로, 없으면 태그. 프리릴리스면 표시를 붙인다. */
+        public String label() {
+            String base = name != null && !name.isEmpty() ? name : (tag != null ? tag : "(이름 없음)");
+            if (tag != null && name != null && !name.isEmpty() && !name.toLowerCase().contains(tag.toLowerCase())) base = tag + " · " + name;
+            return prerelease ? base + "  [프리릴리스]" : base;
+        }
+        /** 이름이 정확히 같은 자산(없으면 null). */
+        public Asset asset(String fileName) {
+            for (Asset a : assets) if (a.name.equals(fileName)) return a;
+            return null;
+        }
     }
 
     public interface Log { void line(String s); }
@@ -83,12 +104,32 @@ public final class Ota {
 
     // ---------------------------------------------------------------- 소스(저장소)
 
-    /** 릴리스 소스: 우리 커스텀 저장소 / 업스트림(bugfinderx) 원본. */
+    /** 우리 저장소에서 Android Auto payload 릴리스 태그 접두사(예: aa-v1.9.124). HUD 목록에서는 빠진다. */
+    public static final String AA_TAG_PREFIX = "aa-";
+
+    /** 공식 NBT-AAD(Android Auto) 릴리스 자산 이름. */
+    public static final String AA_DAEMON = "nbt-aad", AA_PLUGIN_ZIP = "Releases.zip", AA_PF = "pf_aa";
+
+    /** 어느 제품의 payload 인지. */
+    public enum Product { HUD, AA }
+
+    /**
+     * 릴리스 소스.
+     *  - OURS / UPSTREAM      : CarPlay HUD (우리 커스텀 / bugfinderx 원본)
+     *  - AA_OURS / AA_OFFICIAL: Android Auto (우리 재포장 / Sq00ky NBT-AAD 공식)
+     */
     public enum Source {
-        OURS(OWNER, REPO, null),
-        UPSTREAM("bugfinderx", "Carplay-advanced-installer", "UpdateFileOnly");  // "Update File Only" 라인만
-        public final String owner, repo, tagPrefix;
-        Source(String o, String r, String tp) { owner = o; repo = r; tagPrefix = tp; }
+        OURS(Product.HUD, OWNER, REPO, null, AA_TAG_PREFIX, "mini-hud-payload"),
+        UPSTREAM(Product.HUD, "bugfinderx", "Carplay-advanced-installer", "UpdateFileOnly", null, null),  // "Update File Only" 라인만
+        AA_OURS(Product.AA, OWNER, REPO, AA_TAG_PREFIX, null, "mini-aa-payload"),
+        AA_OFFICIAL(Product.AA, "Sq00ky", "Supra-iDrive6-Android-Auto", null, null, null);
+        public final Product product;
+        public final String owner, repo, tagPrefix, excludePrefix, zipPrefix;
+        Source(Product p, String o, String r, String tp, String ex, String zp) {
+            product = p; owner = o; repo = r; tagPrefix = tp; excludePrefix = ex; zipPrefix = zp;
+        }
+        /** 공식 NBT-AAD 처럼 zip payload 대신 개별 파일(nbt-aad + Releases.zip)로 올라오는 소스. */
+        public boolean isAaOfficial() { return this == AA_OFFICIAL; }
     }
 
     // ---------------------------------------------------------------- 릴리스 조회
@@ -96,20 +137,14 @@ public final class Ota {
     /** 최신 릴리스(우리 저장소). */
     public static Release fetchLatest(Log log) throws IOException { return fetchLatest(Source.OURS, log); }
 
+    /** 소스의 최신 릴리스. 프리릴리스가 아닌 것 중 최신, 없으면 맨 위. */
     public static Release fetchLatest(Source src, Log log) throws IOException {
-        if (src.tagPrefix != null) {
-            // 업스트림은 태그 prefix 로 걸러야 하므로 목록에서 최신을 고른다.
-            List<Release> rs = listReleases(src, log);
-            if (rs.isEmpty()) throw new IOException("설치 가능한 릴리스를 찾지 못했습니다.");
-            return rs.get(0);
-        }
-        String api = "https://api.github.com/repos/" + src.owner + "/" + src.repo + "/releases/latest";
-        if (log != null) log.line("최신 릴리스 확인: " + api);
-        String json = new String(get(api, log), "UTF-8");
-        Release r = parseRelease(json);
-        if (r == null) throw new IOException("릴리스에 payload(.zip) 자산이 없습니다.");
-        if (log != null) log.line("태그: " + (r.tag == null ? "(없음)" : r.tag));
-        return r;
+        // 태그로 걸러야 하는 소스가 많아(우리 저장소에 HUD·AA 가 함께 있음) 항상 목록에서 고른다.
+        List<Release> rs = listReleases(src, log);
+        if (rs.isEmpty()) throw new IOException("설치 가능한 릴리스를 찾지 못했습니다.");
+        for (Release r : rs) if (!r.prerelease) { if (log != null) log.line("최신 릴리스: " + r.tag); return r; }
+        if (log != null) log.line("최신 릴리스(프리릴리스): " + rs.get(0).tag);
+        return rs.get(0);
     }
 
     public static List<Release> listReleases(Log log) throws IOException { return listReleases(Source.OURS, log); }
@@ -133,28 +168,97 @@ public final class Ota {
             int from = starts.get(k);
             int to = (k + 1 < starts.size()) ? starts.get(k + 1) : json.length();
             String seg = json.substring(from, to);
-            if (src.tagPrefix != null) {
-                String tag = firstString(seg, "tag_name");
-                if (tag == null || !tag.startsWith(src.tagPrefix)) continue;
-            }
-            Release r = parseRelease(seg);
+            String tag = firstString(seg, "tag_name");
+            if (src.tagPrefix != null && (tag == null || !tag.startsWith(src.tagPrefix))) continue;
+            if (src.excludePrefix != null && tag != null && tag.startsWith(src.excludePrefix)) continue;
+            Release r = parseRelease(seg, src);
             if (r != null) out.add(r);
         }
         if (log != null) log.line("릴리스 " + out.size() + "개 발견.");
         return out;
     }
 
-    /** JSON 조각(릴리스 1개 범위)에서 Release를 만든다. payload(.zip)가 없으면 null. */
-    private static Release parseRelease(String json) {
+    /**
+     * JSON 조각(릴리스 1개 범위)에서 Release를 만든다. 설치에 쓸 자산이 없으면 null.
+     *  - zip payload 소스: payload(.zip) 필수, SHA256SUMS.txt 선택. zipPrefix 가 있으면 그 이름의 zip 을 우선.
+     *  - AA 공식: nbt-aad + Releases.zip 필수 (pf_aa 선택).
+     */
+    static Release parseRelease(String json, Source src) {
         String tag = firstString(json, "tag_name");
         String name = firstString(json, "name");  // 릴리스 이름(태그 뒤 첫 "name"); 자산 name 보다 앞
-        String payload = null, sums = null;
-        for (String url : allStrings(json, "browser_download_url")) {
-            String lower = url.toLowerCase();
-            if (lower.endsWith("sha256sums.txt")) sums = url;
-            else if (lower.endsWith(".zip")) payload = url;
+        boolean pre = firstBool(json, "prerelease");
+        List<Asset> assets = parseAssets(json);
+        if (src != null && src.isAaOfficial()) {
+            Asset d = null, z = null;
+            for (Asset a : assets) { if (a.name.equals(AA_DAEMON)) d = a; else if (a.name.equals(AA_PLUGIN_ZIP)) z = a; }
+            if (d == null || z == null) return null;
+            return new Release(tag, name, z.url, null, pre, assets);
         }
-        return payload == null ? null : new Release(tag, name, payload, sums);
+        String payload = null, preferred = null, sums = null;
+        for (Asset a : assets) {
+            String lower = a.name.toLowerCase();
+            if (lower.endsWith("sha256sums.txt")) sums = a.url;
+            else if (lower.endsWith(".zip")) {
+                payload = a.url;
+                if (src != null && src.zipPrefix != null && a.name.startsWith(src.zipPrefix)) preferred = a.url;
+            }
+        }
+        if (preferred != null) payload = preferred;
+        else if (src != null && src.product == Product.AA) payload = null;   // 우리 AA 릴리스는 이름이 맞는 zip 만
+        return payload == null ? null : new Release(tag, name, payload, sums, pre, assets);
+    }
+
+    /**
+     * 릴리스 조각에서 자산 목록을 뽑는다. GitHub 자산 객체는 browser_download_url 이 마지막 필드이므로,
+     * 앞 자산의 URL 뒤부터 이 URL 까지가 한 자산의 범위다. 그 안의 "digest":"sha256:…"를 해시로 쓴다.
+     */
+    static List<Asset> parseAssets(String json) {
+        List<Asset> out = new ArrayList<>();
+        String key = "\"browser_download_url\"";
+        int prev = 0, i;
+        while ((i = json.indexOf(key, prev)) >= 0) {
+            List<String> v = findStrings(json.substring(i), "browser_download_url", true);
+            if (v.isEmpty()) break;
+            String url = v.get(0);
+            String region = json.substring(prev, i);
+            String digest = null;
+            List<String> ds = allStrings(region, "digest");
+            if (!ds.isEmpty()) {
+                String d = ds.get(ds.size() - 1);
+                if (d.startsWith("sha256:")) digest = d.substring(7).toLowerCase();
+            }
+            String fname = url.substring(url.lastIndexOf('/') + 1);
+            try { fname = java.net.URLDecoder.decode(fname, "UTF-8"); } catch (Exception ignored) {}
+            out.add(new Asset(fname, url, digest));
+            prev = i + key.length();   // 다음 자산의 범위는 이 키 뒤부터(이 URL 값 자체엔 digest 가 없음)
+        }
+        return out;
+    }
+
+    /** "key": true/false 첫 값(없으면 false). */
+    static boolean firstBool(String json, String key) {
+        String needle = "\"" + key + "\"";
+        int i = json.indexOf(needle);
+        if (i < 0) return false;
+        int j = i + needle.length();
+        while (j < json.length() && (json.charAt(j) == ' ' || json.charAt(j) == ':' || json.charAt(j) == '\t')) j++;
+        return json.startsWith("true", j);
+    }
+
+    /** 자산 1개를 받아 GitHub digest(있으면)로 검증한다. 없으면 경고만. */
+    public static byte[] downloadAsset(Asset a, Log log) throws IOException {
+        if (log != null) log.line("다운로드: " + a.name);
+        byte[] data = get(a.url, log);
+        String got = sha256(data);
+        if (a.sha256 != null) {
+            if (!a.sha256.equalsIgnoreCase(got))
+                throw new IOException(a.name + " SHA-256 불일치! 기대 " + a.sha256.substring(0, 12) + "… 실제 "
+                        + got.substring(0, 12) + "… — 손상/변조 가능성이 있어 중단합니다.");
+            if (log != null) log.line("  " + a.name + " " + String.format("%,d", data.length) + " 바이트, SHA-256 검증 완료 (" + got.substring(0, 16) + "…)");
+        } else if (log != null) {
+            log.line("  경고: " + a.name + " 에 GitHub 해시가 없어 검증을 건너뜁니다 (" + got.substring(0, 16) + "…).");
+        }
+        return data;
     }
 
     // ---------------------------------------------------------------- 다운로드 + 검증

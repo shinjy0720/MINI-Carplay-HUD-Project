@@ -37,6 +37,7 @@ jobs:
             installer/core/src/main/java/com/evo6/minihud/core/Ota.java \
             installer/core/src/main/java/com/evo6/minihud/core/HuShell.java \
             installer/core/src/main/java/com/evo6/minihud/core/InstallEngine.java \
+            installer/core/src/main/java/com/evo6/minihud/core/AaPayload.java \
             installer/desktop/src/main/java/com/evo6/minihud/desktop/DesktopNet.java \
             installer/desktop/src/main/java/com/evo6/minihud/desktop/DesktopMain.java
 
