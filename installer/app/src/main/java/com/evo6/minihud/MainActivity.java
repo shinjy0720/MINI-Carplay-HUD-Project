@@ -56,6 +56,7 @@ public class MainActivity extends Activity {
 
     private static final String DEFAULT_PASS = "ts&SK412";   // 헤드유닛 기본 SSH 비밀번호
     private EditText ipField, portField, passField;
+    private volatile boolean wasAlive;  // 직전 확인 때 접속돼 있었는지(끊김 순간에 IP 칸 비우기)
     private RadioGroup modeGroup;
     private CheckBox ck1, ck2;
     private TextView logView;
@@ -1064,7 +1065,14 @@ public class MainActivity extends Activity {
         h.postDelayed(new Runnable() {
             @Override public void run() {
                 HuShell x = hu;
-                setConn(x != null && x.alive());
+                boolean a = x != null && x.alive();
+                setConn(a);
+                // 접속이 끊기면 IP 칸을 비운다(다음 접속은 자동 탐색 — 다른 차량에 이전 IP 가 남지 않게)
+                if (wasAlive && !a && ipField != null) {
+                    ipField.setText("");
+                    log("· 연결 끊김 → IP 칸을 비웠습니다.");
+                }
+                wasAlive = a;
                 h.postDelayed(this, 2500);
             }
         }, 1000);
@@ -1079,19 +1087,23 @@ public class MainActivity extends Activity {
         hu = HuShell.connect(ip, port, "root", pass == null ? "" : pass, NetTools.jsch(net, 15000), 20000);
         log("· SSH 연결됨.");
         setConn(true);
-        savePrefs(ip, mode, pass);
+        final String shown = ip;
+        runOnUiThread(() -> ipField.setText(shown));  // 접속 중에는 지금 차량의 IP 를 보여 준다
+        savePrefs(mode, pass);
     }
 
-    private void savePrefs(String ip, int mode, String pass) {
+    /** IP 는 저장하지 않는다(차량마다 달라서, 앱을 열면 항상 빈칸 = 자동 탐색). */
+    private void savePrefs(int mode, String pass) {
         getSharedPreferences("minihud", MODE_PRIVATE).edit()
-                .putString("ip", ip == null ? "" : ip)
+                .remove("ip")
                 .putString("pass", pass == null ? "" : pass)
                 .putInt("mode", mode).apply();
     }
 
     private void loadPrefs() {
         android.content.SharedPreferences sp = getSharedPreferences("minihud", MODE_PRIVATE);
-        ipField.setText(sp.getString("ip", ""));
+        ipField.setText("");
+        if (sp.contains("ip")) sp.edit().remove("ip").apply();  // 예전 버전이 저장한 IP 지우기
         passField.setText(sp.getString("pass", DEFAULT_PASS));
         int m = sp.getInt("mode", NetTools.MODE_ETHERNET);
         RadioButton rb = (RadioButton) modeGroup.getChildAt(m == NetTools.MODE_WIFI ? 1 : 0);

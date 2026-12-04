@@ -35,6 +35,7 @@ public class DesktopMain {
 
     private static final String DEFAULT_PASS = "ts&SK412";   // 헤드유닛 기본 SSH 비밀번호
     private JTextField ipField, portField;
+    private boolean wasAlive;  // 직전 확인 때 접속돼 있었는지(끊김 순간에 IP 칸 비우기, EDT 에서만 사용)
     private JPasswordField passField;
     private JRadioButton rbWired, rbWireless;
     private JCheckBox ck1, ck2;
@@ -96,7 +97,14 @@ public class DesktopMain {
         connDot.setMaximumSize(new Dimension(16, 16));
         head.add(connDot);
         root.add(head);
-        new javax.swing.Timer(2500, e -> { HuShell x = hu; connected = x != null && x.alive(); connDot.repaint(); }).start();
+        new javax.swing.Timer(2500, e -> {
+            HuShell x = hu;
+            connected = x != null && x.alive();
+            connDot.repaint();
+            // 접속이 끊기면 IP 칸을 비운다(다음 접속은 자동 탐색 — 다른 차량에 이전 IP 가 남지 않게)
+            if (wasAlive && !connected) { ipField.setText(""); log("· 연결 끊김 → IP 칸을 비웠습니다."); }
+            wasAlive = connected;
+        }).start();
         subLabel = sub(SUB_HUD);
         root.add(subLabel);
         root.add(buildUpdatePanel());   // 새 앱 버전이 있을 때만 보임
@@ -875,19 +883,22 @@ public class DesktopMain {
         hu = HuShell.connect(ip, port, "root", pass == null ? "" : pass, DesktopNet.jsch(15000), 20000);
         log("· SSH 연결됨.");
         connected = true; if (connDot != null) connDot.repaint();
-        savePrefs(ip, mode(), pass);
+        SwingUtilities.invokeLater(() -> ipField.setText(ip));  // 접속 중에는 지금 차량의 IP 를 보여 준다
+        savePrefs(mode(), pass);
     }
 
-    private void savePrefs(String ip, int mode, String pass) {
+    /** IP 는 저장하지 않는다(차량마다 달라서, 프로그램을 열면 항상 빈칸 = 자동 탐색). */
+    private void savePrefs(int mode, String pass) {
         java.util.prefs.Preferences p = java.util.prefs.Preferences.userRoot().node("minihud-installer");
-        p.put("ip", ip == null ? "" : ip);
+        p.remove("ip");
         p.put("pass", pass == null ? "" : pass);
         p.putInt("mode", mode);
     }
 
     private void loadPrefs() {
         java.util.prefs.Preferences p = java.util.prefs.Preferences.userRoot().node("minihud-installer");
-        ipField.setText(p.get("ip", ""));
+        ipField.setText("");
+        p.remove("ip");  // 예전 버전이 저장한 IP 지우기
         passField.setText(p.get("pass", DEFAULT_PASS));
         if (p.getInt("mode", DesktopNet.MODE_WIRED) == DesktopNet.MODE_WIRELESS) rbWireless.setSelected(true);
         else rbWired.setSelected(true);
