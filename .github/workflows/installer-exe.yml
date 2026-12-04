@@ -42,11 +42,11 @@ jobs:
             u="${AUTH_URL%/}"
             [[ "$u" =~ ^https://[A-Za-z0-9.-]+(/[A-Za-z0-9._/-]*)?$ ]] || { echo "AUTH_URL 형식이 이상합니다"; exit 1; }
             [[ "$AUTH_PUBKEY" =~ ^[A-Za-z0-9+/=]{80,200}$ ]] || { echo "AUTH_PUBKEY 형식이 이상합니다"; exit 1; }
-            sed -i "s|URL = \"\";|URL = \"$u\";|; s|PUBKEY = \"\";|PUBKEY = \"$AUTH_PUBKEY\";|" "$f"
+            sed -i -E "s|URL = \"[^\"]*\";|URL = \"$u\";|; s|PUBKEY = \"[^\"]*\";|PUBKEY = \"$AUTH_PUBKEY\";|" "$f"
             grep -q "$u" "$f" && grep -q "$AUTH_PUBKEY" "$f"
             echo "승인 잠금 켜짐: $u"
           else
-            echo "AUTH_URL / AUTH_PUBKEY 없음: 잠금 없이 빌드"
+            echo "저장소 변수 없음: AccessConfig.java 에 적힌 값 사용"; grep -E "URL|PUBKEY" "$f"
           fi
 
       - name: Compile
