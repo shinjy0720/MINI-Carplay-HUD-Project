@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+MINI용 커스텀 HUD 보정 (업스트림 1.6.4 src/ 기준). hud_eta.py 다음에 적용.
+
+1) 차선 표시 크게 (hudshapes.h)
+   - 기본 차선 줄을 업스트림의 "큰 차선"(y 72..119, x 70..170) 크기로, "큰 차선" 스위치(hud_lanes_large)는
+     한 단계 더 크게(y 64..119, 화살표 7/16).
+   - 차선마다 따로 크기 맞춤: 업스트림은 가장 넓은 화살표(회전 차선) 하나에 모든 차선 크기를 맞춰서 직진 화살표가
+     아주 작아졌다. 이제 직진 화살표는 줄 높이를 다 쓰고, 넓은 화살표만 칸 폭에 맞춰 줄어든다(아래쪽 정렬).
+2) rghook.log 를 O_APPEND 로 연다 (rghook.c)
+   - 앱이 캡처 시작 때 로그를 비우면(: > rghook.log) 이전 위치부터 계속 써서 앞부분이 NUL(0) 바이트로 채워졌다
+     (2026-12-04 OEM 로그: 83,693 바이트 중 약 78KB 가 0). 텍스트 편집기가 UTF-16 으로 잘못 열던 원인.
+3) HUD 디버그 로그 다시 켜기 (hud.h)
+   - hud_debug 가 이미 켜져 있으면 600줄 한도가 다시 채워지지 않아, 두 번째 캡처(순정 내비)에 HUD 줄이 하나도 없었다.
+     앱이 hud_debug 파일에 새 값(시각)을 쓰면 워커가 바뀐 것을 보고 600줄을 다시 연다.
+
+사용법: python3 hud_mini.py <src_dir>
+"""
+import sys, os
+
+
+def repl(text, old, new, label):
+    n = text.count(old)
+    if n != 1:
+        raise SystemExit(f"[hud_mini] 앵커 '{label}' {n}회 매칭(1회여야 함)")
+    return text.replace(old, new)
+
+
+LANES_OLD = """  LaneLook look[8];
+  int sc = udiv(h * 1024, kLaneGh);  // box units per 1024 frame units: the full strip height ...
+  for (u32 i = 0; i < n; i++) {
+    look[i] = laneLook(lanes[i], lht);
+    for (u32 j = 0; j < look[i].nd; j++) {
+      int a, b;
+      laneSpan(look[i].d[j], a, b);
+      int m = b > a ? udiv((w - 2) * 1024, b - a) : sc;  // ... unless a drawing is then wider than its lane
+      if (m < sc)
+        sc = m;
+    }
+  }
+  int top = G.top + ((h - ((kLaneGh * sc) >> 10)) >> 1);
+  for (u32 pass = 1; pass <= 1; pass--)  // the context tone first (1, then 0): the route tone is drawn over it
+    for (u32 i = 0; i < n; i++) {
+      int cx = x0 + w * (int)i + (w >> 1);
+      for (u32 j = look[i].nd; j-- > 0;)  // a second way dim under the first
+        addLaneGlyph(s, look[i].d[j], cx, top, sc, look[i].dim0 || j > 0, pass);
+    }"""
+
+LANES_NEW = """  LaneLook look[8];
+  // MINI: each lane its own size. Upstream scaled all lanes to the widest drawing, so with one turn lane among five the straight
+  // arrows came out tiny (2026-12-04, MINI photo). Now a lane uses the full strip height unless its own drawing is then wider than
+  // its cell; the drawings stand on the strip's bottom line.
+  const int full = udiv(h * 1024, kLaneGh);  // box units per 1024 frame units: the full strip height
+  int lsc[8];
+  for (u32 i = 0; i < n; i++) {
+    look[i] = laneLook(lanes[i], lht);
+    lsc[i] = full;
+    for (u32 j = 0; j < look[i].nd; j++) {
+      int a, b;
+      laneSpan(look[i].d[j], a, b);
+      int m = b > a ? udiv((w - 2) * 1024, b - a) : full;
+      if (m < lsc[i])
+        lsc[i] = m;
+    }
+  }
+  for (u32 pass = 1; pass <= 1; pass--)  // the context tone first (1, then 0): the route tone is drawn over it
+    for (u32 i = 0; i < n; i++) {
+      int cx = x0 + w * (int)i + (w >> 1);
+      int top = G.bottom - ((kLaneGh * lsc[i]) >> 10);
+      for (u32 j = look[i].nd; j-- > 0;)  // a second way dim under the first
+        addLaneGlyph(s, look[i].d[j], cx, top, lsc[i], look[i].dim0 || j > 0, pass);
+    }"""
+
+
+def patch_shapes(p):
+    s = open(p, encoding="utf-8").read()
+    s = repl(s,
+             "const LaneGeom kLanesNormal = { 84, 119, 74, 166, 30, 10 };",
+             "const LaneGeom kLanesNormal = { 72, 119, 70, 170, 36, 8 };  // MINI: upstream's large strip as the default",
+             "shapes.normal")
+    s = repl(s,
+             "const LaneGeom kLanesLarge = { 72, 119, 70, 170, 36, 8 };",
+             "const LaneGeom kLanesLarge = { 64, 119, 70, 170, 40, 7 };  // MINI: one step larger (the maneuver at 7/16, y 20..64)",
+             "shapes.large")
+    s = repl(s,
+             "  static LaneGeom g = { 84, 119, 74, 166, 30, 10 };",
+             "  static LaneGeom g = { 72, 119, 70, 170, 36, 8 };",
+             "shapes.static")
+    s = repl(s, LANES_OLD, LANES_NEW, "shapes.addLanes")
+    open(p, "w", encoding="utf-8").write(s)
+    print("hudshapes.h 패치 완료 (차선 크게)")
+
+
+def patch_rghook(p):
+    s = open(p, encoding="utf-8").read()
+    s = repl(s,
+             'logfd = r_open(p ? p : "/var/iap/rghook.log", 0x301, 0644);',
+             'logfd = r_open(p ? p : "/var/iap/rghook.log", 0x309 /* O_WRONLY|O_CREAT|O_TRUNC|O_APPEND: no NUL hole when emptied */, 0644);',
+             "rghook.open")
+    open(p, "w", encoding="utf-8").write(s)
+    print("rghook.c 패치 완료 (O_APPEND)")
+
+
+DBG_OLD = """      int f = open("/var/opt/hmi/data/rw/carplaymenu/hud_debug", 0);
+      int on = f >= 0;
+      if (f >= 0)
+        close(f);
+      if (on && !g_hudDebug) {"""
+
+DBG_NEW = """      int f = open("/var/opt/hmi/data/rw/carplaymenu/hud_debug", 0);
+      int on = f >= 0;
+      static char dbgTok[16];
+      char tok[16];
+      for (int q = 0; q < 16; q++)
+        tok[q] = 0;
+      if (f >= 0) {
+        read(f, tok, 15);
+        close(f);
+      }
+      bool tokNew = false;  // MINI: the installer writes a new token into hud_debug for each capture: the 600 lines again
+      for (int q = 0; q < 16; q++)
+        if (tok[q] != dbgTok[q])
+          tokNew = true;
+      if (on)
+        for (int q = 0; q < 16; q++)
+          dbgTok[q] = tok[q];
+      if (on && g_hudDebug && tokNew) {
+        g_dbg = 0;
+        if (g_log)
+          g_log("CarPlayMenu: HUD: debug log restarted (new capture): the next 600 HUDTerminal lines go to the log");
+      }
+      if (on && !g_hudDebug) {"""
+
+
+def patch_hud(p):
+    s = open(p, encoding="utf-8").read()
+    s = repl(s, DBG_OLD, DBG_NEW, "hud.debugToken")
+    s = repl(s,
+             "large lane arrows: the strip y 72..119, the maneuver at 8/16 above it (switch hud_lanes_large)",
+             "large lane arrows: the strip y 64..119, the maneuver at 7/16 above it (switch hud_lanes_large; MINI)",
+             "hud.largeLog")
+    open(p, "w", encoding="utf-8").write(s)
+    print("hud.h 패치 완료 (디버그 로그 재시작)")
+
+
+def main():
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: python3 hud_mini.py <src_dir>")
+    d = sys.argv[1]
+    patch_shapes(os.path.join(d, "hudshapes.h"))
+    patch_rghook(os.path.join(d, "rghook.c"))
+    patch_hud(os.path.join(d, "hud.h"))
+    print("MINI 보정 패치 완료.")
+
+
+if __name__ == "__main__":
+    main()

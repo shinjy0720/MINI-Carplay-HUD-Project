@@ -92,7 +92,9 @@ public final class InstallEngine {
     /** 디버그 로그 켜기: debug_log + hud_debug 스위치 파일 생성 + 기존 로그 초기화(새 캡처 깨끗하게). */
     public boolean enableDebugLog() throws IOException {
         detectNode();
-        HuShell.Result r = omap("/bin/ksh -c 'mkdir -p " + SW_DIR + "; : > " + SW_DIR + "/debug_log; : > " + SW_DIR + "/hud_debug; echo DONE'");
+        HuShell.Result r = omap("/bin/ksh -c 'mkdir -p " + SW_DIR + "; : > " + SW_DIR + "/debug_log; echo " + (System.currentTimeMillis() % 1000000000L)
+                + " > " + SW_DIR + "/hud_debug; echo DONE'");
+        // hud_debug 에 매번 새 값: 이미 켜져 있어도 HUD 가 바뀐 값을 보고 600줄 한도를 다시 연다(두 번째 캡처에도 HUD 줄이 남음)
         boolean ok = r.text().contains("DONE");
         if (ok) {
             clearLogs();
@@ -131,9 +133,18 @@ public final class InstallEngine {
         got += appendLog(bos, RGLOG_PATH, "카플레이 데이터 로그 (rghook.log)");
         if (got == 0)
             throw new IOException("로그가 비어 있습니다. 디버그 로그를 켠 뒤 안내를 시작하고(턴을 몇 번 지나가야 기록됨), 시동 끄기 전에 가져오세요.");
-        byte[] all = bos.toByteArray();
+        byte[] all = stripNul(bos.toByteArray());
         say("로그 " + String.format("%,d", all.length) + " 바이트 가져옴(" + got + "개 파일, 시나리오: " + scenario + ").");
         return all;
+    }
+
+    /** 저장용: NUL(0) 바이트 제거 + 맨 앞 UTF-8 BOM. 로그를 비운 뒤 플러그인이 이전 위치부터 이어 쓰면 앞부분이 0으로
+     *  채워져 편집기가 UTF-16 으로 잘못 읽어 글자가 깨졌다(1.6.5 이하 플러그인). */
+    static byte[] stripNul(byte[] in) {
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(in.length + 3);
+        o.write(0xEF); o.write(0xBB); o.write(0xBF);
+        for (byte b : in) if (b != 0) o.write(b);
+        return o.toByteArray();
     }
 
     /** 로그 파일 하나를 헤더와 함께 bos 에 덧붙인다. 성공 1, 없거나 비면 0. */

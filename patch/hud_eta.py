@@ -53,18 +53,26 @@ def patch_hud(p):
     s = open(p, encoding="utf-8").read()
     s = repl(s,
         "extern bool g_nextOn, g_nextAscii, g_streetRuler;",
-        "extern bool g_nextOn, g_nextAscii, g_streetRuler, g_etaOn;",
+        "extern bool g_nextOn, g_nextAscii, g_streetRuler, g_etaOn;\nextern u32 g_etaNear;",
         "hud.extern")
     s = repl(s,
         "\nbool g_nextOn, g_nextAscii, g_streetRuler;",
-        "\nbool g_nextOn, g_nextAscii, g_streetRuler, g_etaOn;",
+        "\nbool g_nextOn, g_nextAscii, g_streetRuler, g_etaOn;\nu32 g_etaNear = 1000;",
         "hud.def")
     s = repl(s,
         "void readStreetSwitches() {\n  char w[8];\n",
         "void readStreetSwitches() {\n  char w[8];\n"
         '  g_etaOn = !readSwitch("hud_eta_off", 0, 0);  // 남은거리+도착시간을 길 앞에 표시(기본 on; hud_eta_off 로 끔)\n'
         "  if (g_etaOn && g_log)\n"
-        '    g_log("CarPlayMenu: HUD: remaining distance and arrival time in front of the street (on; switch hud_eta_off disables)");\n',
+        '    g_log("CarPlayMenu: HUD: top line: remaining distance + arrival time, the street near a turn (on; switch hud_eta_off disables)");\n'
+        "  {\n"
+        "    u32 nm = 0;\n"
+        "    g_etaNear = 1000;  // 턴이 이 거리(m) 안이면 길 이름, 밖이면 남은거리+도착시간\n"
+        '    if (readNums("hud_eta_near", &nm, 1) == 1 && nm <= 100000) {\n'
+        "      g_etaNear = nm;\n"
+        '      logf1("CarPlayMenu: HUD: the street within %u m of a turn, else remaining distance + arrival time (switch hud_eta_near)", nm);\n'
+        "    }\n"
+        "  }\n",
         "hud.readsw")
     s = repl(s,
         "  char nStr[16];\n};",
@@ -118,37 +126,71 @@ COMPOSE_OLD = '''void composeStreet(Guide &g) {
   utf8Enc(all, k, g.road, sizeof g.road);
 }'''
 
-COMPOSE_NEW = '''void composeStreet(Guide &g) {
+COMPOSE_NEW = '''// MINI 1.6.6: the top line is either the trip (remaining distance + arrival time, with words) or the street. The HUD's line is short:
+// both together with the next turn did not fit (2026-12-04, MINI: "25 / 800m 반포대교남단", the remaining distance cut away on the
+// left, the street on the right). Far from the next turn (g_etaNear, 1000 m; switch hud_eta_near) the trip, near it the street.
+u32 putS(u32 *o, u32 k, u32 cap, const char *s) {  // UTF-8 appended as code points
+  u32 t[40], n = utf8Dec(s, t, 40);
+  for (u32 i = 0; i < n && k < cap; i++)
+    o[k++] = t[i];
+  return k;
+}
+u32 etaLine(const Guide &g, u32 *o, u32 cap, bool words) {
+  u32 k = 0, t[40], n;
+  if (g.remS[0]) {  // "6.9 km" -> "6.9km"
+    n = utf8Dec(g.remS, t, 40);
+    for (u32 i = 0; i < n && k < cap; i++)
+      if (t[i] != ' ')
+        o[k++] = t[i];
+    if (words)
+      k = putS(o, k, cap, " 남음");
+  }
+  if (g.etaS[0]) {  // "오후 11:25" / "11:25 PM" -> "11:25": the word with the colon, when there is one
+    n = utf8Dec(g.etaS, t, 40);
+    u32 a = 0, b = n;
+    for (u32 i = 0; i < n; i++)
+      if (t[i] == ':') {
+        a = i;
+        while (a && t[a - 1] != ' ')
+          a--;
+        b = i;
+        while (b < n && t[b] != ' ')
+          b++;
+        break;
+      }
+    if (k && k + 3 < cap) {
+      o[k++] = ' ';
+      if (!words) {
+        o[k++] = '/';
+        o[k++] = ' ';
+      }
+    }
+    for (u32 i = a; i < b && k < cap; i++)
+      o[k++] = t[i];
+    if (words)
+      k = putS(o, k, cap, " 도착");
+  }
+  return k;
+}
+void composeStreet(Guide &g) {
   if (g_streetRuler) {
     copyS(g.road, sizeof g.road, kRuler);
     return;
   }
-  u32 pre[48], np = 0;
-  // remaining distance then arrival time, both the iPhone's own strings, in front of the street (hud_eta_off disables)
-  if (g_etaOn) {
-    u32 t[40], tn;
-    if (g.remS[0]) {  // "4.3 km" -> "4.3km"
-      tn = utf8Dec(g.remS, t, 40);
-      for (u32 i = 0; i < tn && np < 44; i++)
-        if (t[i] != ' ')
-          pre[np++] = t[i];
-      if (np && pre[np - 1] != ' ')
-        pre[np++] = ' ';
-    }
-    if (g.etaS[0]) {  // "15:07" (kept as sent, spaces too)
-      tn = utf8Dec(g.etaS, t, 40);
-      for (u32 i = 0; i < tn && np < 46; i++)
-        pre[np++] = t[i];
-      if (np && pre[np - 1] != ' ')
-        pre[np++] = ' ';
-    }
+  if (g_etaOn && (g.remS[0] || g.etaS[0]) && (g.dist >= g_etaNear || !g.road[0])) {
+    u32 o[64], k = etaLine(g, o, 64, true);  // "6.9km 남음 11:25 도착"
+    if (g_streetMax && cpsWidth(o, k) > g_streetMax)
+      k = etaLine(g, o, 64, false);  // "6.9km / 11:25"
+    utf8Enc(o, k, g.road, sizeof g.road);
+    return;
   }
+  u32 pre[24], np = 0;
   if (g_nextOn && g.hasNext) {
     u32 arrow = nextArrow(g.nType, g.nAngle, g.nSide == 1, g_nextAscii);
     if (arrow) {
       pre[np++] = arrow;
       pre[np++] = ' ';
-      for (const char *q = g.nStr; *q && np < 44; q++)  // "2.0 km" -> "2.0km" (librghook's fmt_dist: ASCII)
+      for (const char *q = g.nStr; *q && np < 20; q++)  // "2.0 km" -> "2.0km" (librghook's fmt_dist: ASCII)
         if (*q != ' ' && (u8)*q < 0x80)
           pre[np++] = (u8)*q;
       if (pre[np - 1] != ' ')
@@ -162,10 +204,10 @@ COMPOSE_NEW = '''void composeStreet(Guide &g) {
     u32 pw = cpsWidth(pre, np), b = g_streetMax > pw + 4 ? g_streetMax - pw : 4;
     fitStreetCp(cp, n, b);
   }
-  u32 all[96], k = 0;
+  u32 all[72], k = 0;
   for (u32 i = 0; i < np; i++)
     all[k++] = pre[i];
-  for (u32 i = 0; i < n && k < 96; i++)
+  for (u32 i = 0; i < n && k < 72; i++)
     all[k++] = cp[i];
   while (k && all[k - 1] == ' ')  // no street: the prefix alone
     k--;
