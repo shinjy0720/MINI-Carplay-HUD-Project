@@ -821,7 +821,11 @@ public class DesktopMain {
 
     /** nbt=true: 구형 NBT 도 찾는다(uname -s 가 QNX 면 헤드유닛으로 봄). */
     private String resolveIp(String typed, int port, String pw, boolean nbt) throws Exception {
-        if (!typed.isEmpty()) return typed;
+        if (!typed.isEmpty()) {
+            // 저장된 IP 가 이번엔 응답 없으면(어댑터가 IP 를 새로 배정 등) 자동 탐색으로 넘어간다.
+            try (java.net.Socket s = DesktopNet.open(typed, port, 3000)) { return typed; }
+            catch (java.io.IOException e) { log("· " + typed + " 응답 없음(" + e.getMessage() + ") → 자동 탐색으로 다시 찾습니다."); }
+        }
         log("· 헤드유닛 IP 자동 탐색…");
         String ip = autoFindIp(port, pw, nbt);
         SwingUtilities.invokeLater(() -> ipField.setText(ip));

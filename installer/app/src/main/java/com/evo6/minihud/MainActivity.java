@@ -999,7 +999,12 @@ public class MainActivity extends Activity {
 
     /** nbt=true: 구형 NBT 도 찾는다(uname -s 가 QNX 면 헤드유닛으로 봄). */
     private String resolveIp(String typed, int mode, int port, String pw, boolean nbt) throws Exception {
-        if (!typed.isEmpty()) return typed;
+        if (!typed.isEmpty()) {
+            // 저장된 IP 가 이번엔 응답 없으면(OBD 어댑터가 IP 를 새로 배정 등) 자동 탐색으로 넘어간다.
+            Network net = NetTools.find(this, mode);
+            try (java.net.Socket s = NetTools.open(net, typed, port, 3000)) { return typed; }
+            catch (java.io.IOException e) { log("· " + typed + " 응답 없음(" + e.getMessage() + ") → 자동 탐색으로 다시 찾습니다."); }
+        }
         log("· 헤드유닛 IP 자동 탐색…");
         String ip = autoFindIp(mode, port, pw, nbt);
         final String f = ip;
