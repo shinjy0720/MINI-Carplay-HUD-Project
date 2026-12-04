@@ -4,9 +4,9 @@ on:
   push:
     branches: [main, master]
     paths: ['installer/**', '.github/workflows/installer-exe.yml']
-  release:
-    types: [published]
   workflow_dispatch:
+
+# 빌드마다 공개 릴리스 app-pc-v1.0.<번호> 로 올린다 → PC 프로그램이 로그인 없이 확인·받아서 스스로 업데이트. 최신 3개만 남김.
 
 permissions:
   contents: write
@@ -42,6 +42,7 @@ jobs:
             installer/core/src/main/java/com/evo6/minihud/core/ShellExec.java \
             installer/core/src/main/java/com/evo6/minihud/core/NbtPayload.java \
             installer/core/src/main/java/com/evo6/minihud/core/NbtInstallEngine.java \
+            installer/core/src/main/java/com/evo6/minihud/core/AppUpdate.java \
             installer/desktop/src/main/java/com/evo6/minihud/desktop/DesktopNet.java \
             installer/desktop/src/main/java/com/evo6/minihud/desktop/DesktopMain.java
 
@@ -83,11 +84,25 @@ jobs:
             MINI-Carplay-HUD-AndroidAuto-win64-*.zip
             SHA256SUMS-win.txt
 
-      - name: Attach to release
-        if: github.event_name == 'release'
+      - name: Publish app update (app-pc-v1.0.N)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.release.tag_name }}
+          tag_name: app-pc-v1.0.${{ github.run_number }}
+          name: 앱 업데이트 · PC v1.0.${{ github.run_number }}
+          make_latest: false
+          body: |
+            MINI Carplay HUD & Android Auto **PC(Windows) 프로그램 v1.0.${{ github.run_number }}**.
+            프로그램을 열면 새 버전 알림이 뜨고 '지금 업데이트'로 바로 바뀝니다(로그인 불필요). 처음 설치는 아래 zip 을 풀어 exe 실행.
           files: |
             MINI-Carplay-HUD-AndroidAuto-win64-*.zip
             SHA256SUMS-win.txt
+
+      - name: Keep only the latest 3 PC app releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[] | select(.tag_name | startswith("app-pc-v")) | .tag_name' \
+            | sort -t. -k3 -n -r | tail -n +4 | while read -r t; do
+              echo "삭제: $t"; gh release delete "$t" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+            done

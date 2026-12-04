@@ -86,6 +86,15 @@ JayJay3071/nbt-android-auto — 구형 BMW NBT(2013–2016)용 유선 Android Au
 - NBT Evo(`hu-jacinto`/`hu-omap`)에 연결되면 아무것도 쓰지 않고 멈춥니다. 실차(구형 NBT) 검증 전입니다.
 - 크레딧: NBT-AAD (c) 2026 nanaisu · nbt_decoder / nbt_carplay / nbt_reset Copyright (c) 2026 Valentin Radu — 바이너리 릴리스는 PolyForm Noncommercial 1.0.0, 소스 https://github.com/JayJay3071/nbt-android-auto
 
+## 앱 자동 업데이트
+
+`installer/**` 가 바뀌어 빌드되면 워크플로가 공개 릴리스로 올립니다 — Android `app-android-v1.0.<번호>`(APK), PC `app-pc-v1.0.<번호>`(Windows zip). 각각 최신 3개만 남깁니다. 공개 릴리스라 **로그인 없이** 받을 수 있습니다.
+
+- **Android**: 앱을 열면 새 버전을 확인해 맨 위에 "새 버전이 있습니다 → 지금 업데이트"가 뜹니다. 누르면 APK 를 받아 GitHub SHA-256 으로 검증하고, 이 앱의 더 높은 버전인지(패키지 이름·버전 코드) 확인한 뒤 안드로이드 설치 화면으로 넘깁니다. 처음 한 번은 이 앱의 "출처를 알 수 없는 앱 설치" 허용이 필요합니다. 고정 서명 키(Secrets)로 서명된 빌드만 올라갑니다 — 키가 다르면 업데이트 설치가 안 됩니다.
+- **PC**: 프로그램을 열면 확인해 "지금 업데이트"가 뜹니다. 누르면 zip 을 받아 검증·압축 해제하고, 프로그램이 닫히면 작은 배치 파일이 새 파일로 덮어쓴 뒤 다시 실행합니다. 설치된 exe 로 실행할 때만 동작합니다(쓰기 가능한 폴더에 풀어 두세요).
+- 맨 아래 버전 글자를 누르면 직접 확인합니다. 이 기능은 이 기능이 들어간 버전부터 동작합니다(그 전 버전은 한 번 직접 받아 설치).
+- HUD 탭의 MINI용 커스텀 목록에는 `app-` 릴리스가 나오지 않습니다.
+
 ## 라이선스 / 크레딧
 
 플러그인은 `nbtevo-carplay-advanced` (PolyForm Noncommercial 1.0.0) 기반.

@@ -112,22 +112,28 @@ public final class Ota {
     public static final String AA_DAEMON = "nbt-aad", AA_PLUGIN_ZIP = "Releases.zip", AA_PF = "pf_aa";
 
     /** 어느 제품의 payload 인지. */
-    public enum Product { HUD, AA, NBT }
+    public enum Product { HUD, AA, NBT, APP }
+
+    /** 앱 자체 업데이트 릴리스 태그 접두사(예: app-android-v1.0.57). 설치 payload 목록에서는 빠진다. */
+    public static final String APP_TAG_PREFIX = "app-";
 
     /**
      * 릴리스 소스.
      *  - OURS / UPSTREAM      : CarPlay HUD (MINI용 커스텀 / bugfinderx 원본)
      *  - AA_OURS / AA_OFFICIAL: Android Auto (우리 재포장 / Sq00ky NBT-AAD 공식)
-     *  - NBT_JJ               : NBT AA/CP — JayJay3071/nbt-android-auto (구형 NBT 용, 릴리스 파일을 그대로 받기만 함)
+     *  - NBT_JJ               : NBT AA/CP — JayJay3071/nbt-android-auto (구형 NBT 용)
+     *  - APP_ANDROID / APP_PC : 이 앱 자체의 업데이트(APK / Windows zip) — 로그인 없이 공개 릴리스에서 받음
      */
     public enum Source {
-        OURS(Product.HUD, OWNER, REPO, null, AA_TAG_PREFIX, "mini-hud-payload"),
+        OURS(Product.HUD, OWNER, REPO, null, AA_TAG_PREFIX + "|" + APP_TAG_PREFIX, "mini-hud-payload"),
         UPSTREAM(Product.HUD, "bugfinderx", "Carplay-advanced-installer", "UpdateFileOnly", null, null),  // "Update File Only" 라인만
         AA_OURS(Product.AA, OWNER, REPO, AA_TAG_PREFIX, null, "mini-aa-payload"),
         AA_OFFICIAL(Product.AA, "Sq00ky", "Supra-iDrive6-Android-Auto", null, null, null),
-        NBT_JJ(Product.NBT, "JayJay3071", "nbt-android-auto", null, null, null);
+        NBT_JJ(Product.NBT, "JayJay3071", "nbt-android-auto", null, null, null),
+        APP_ANDROID(Product.APP, OWNER, REPO, "app-android-v", null, null),
+        APP_PC(Product.APP, OWNER, REPO, "app-pc-v", null, null);
         public final Product product;
-        public final String owner, repo, tagPrefix, excludePrefix, zipPrefix;
+        public final String owner, repo, tagPrefix, excludePrefix, zipPrefix;   // excludePrefix: '|' 로 여러 개
         Source(Product p, String o, String r, String tp, String ex, String zp) {
             product = p; owner = o; repo = r; tagPrefix = tp; excludePrefix = ex; zipPrefix = zp;
         }
@@ -157,7 +163,7 @@ public final class Ota {
      * tagPrefix 가 있으면 그 접두사 태그만.
      */
     public static List<Release> listReleases(Source src, Log log) throws IOException {
-        String api = "https://api.github.com/repos/" + src.owner + "/" + src.repo + "/releases?per_page=50";
+        String api = "https://api.github.com/repos/" + src.owner + "/" + src.repo + "/releases?per_page=100";
         if (log != null) log.line("릴리스 목록 확인: " + api);
         String json = new String(get(api, log), "UTF-8");
         List<Release> out = new ArrayList<>();
@@ -173,7 +179,7 @@ public final class Ota {
             String seg = json.substring(from, to);
             String tag = firstString(seg, "tag_name");
             if (src.tagPrefix != null && (tag == null || !tag.startsWith(src.tagPrefix))) continue;
-            if (src.excludePrefix != null && tag != null && tag.startsWith(src.excludePrefix)) continue;
+            if (src.excludePrefix != null && tag != null && startsWithAny(tag, src.excludePrefix)) continue;
             Release r = parseRelease(seg, src);
             if (r != null) out.add(r);
         }
@@ -191,11 +197,11 @@ public final class Ota {
         String name = firstString(json, "name");  // 릴리스 이름(태그 뒤 첫 "name"); 자산 name 보다 앞
         boolean pre = firstBool(json, "prerelease");
         List<Asset> assets = parseAssets(json);
-        if (src != null && src.product == Product.NBT) {
+        if (src != null && (src.product == Product.NBT || src.product == Product.APP)) {
             // 설치는 개발자 설치 프로그램이 한다 — 파일이 하나라도 있으면 목록에 올린다
             if (assets.isEmpty()) return null;
             String sums = null;
-            for (Asset a : assets) if (a.name.equalsIgnoreCase("SHA256SUMS.txt")) sums = a.url;
+            for (Asset a : assets) if (isSums(a.name)) sums = a.url;
             return new Release(tag, name, null, sums, pre, assets);
         }
         if (src != null && src.isAaOfficial()) {
@@ -245,6 +251,17 @@ public final class Ota {
         return out;
     }
 
+    static boolean startsWithAny(String s, String prefixes) {
+        for (String p : prefixes.split("\\|")) if (!p.isEmpty() && s.startsWith(p)) return true;
+        return false;
+    }
+
+    /** SHA256SUMS.txt / SHA256SUMS-apk.txt 같은 해시 목록 파일인지. */
+    static boolean isSums(String name) {
+        String n = name.toLowerCase();
+        return n.startsWith("sha256sums") && n.endsWith(".txt");
+    }
+
     /** "key": true/false 첫 값(없으면 false). */
     static boolean firstBool(String json, String key) {
         String needle = "\"" + key + "\"";
@@ -260,7 +277,7 @@ public final class Ota {
      * 둘 다 없으면 경고만 하고 받는다.
      */
     public static byte[] downloadVerified(Release r, Asset a, Log log) throws IOException {
-        if (a.sha256 != null || r.sumsUrl == null || a.name.equalsIgnoreCase("SHA256SUMS.txt")) return downloadAsset(a, log);
+        if (a.sha256 != null || r.sumsUrl == null || isSums(a.name)) return downloadAsset(a, log);
         String sums = new String(get(r.sumsUrl, log), "UTF-8");
         String want = null;
         for (String line : sums.split("\\r?\\n")) {

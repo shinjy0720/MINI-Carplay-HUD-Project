@@ -131,6 +131,7 @@ public class MainActivity extends Activity {
         col.addView(by);
         subView = sub(SUB_HUD);
         col.addView(subView);
+        buildUpdateCard(col);   // 새 앱 버전이 있을 때만 보임
 
         // --- 시작 전 확인 ---
         LinearLayout c1 = card();
@@ -267,6 +268,7 @@ public class MainActivity extends Activity {
         ver.setTextSize(11f);
         ver.setGravity(Gravity.CENTER);
         ver.setPadding(0, dp(12), 0, dp(4));
+        ver.setOnClickListener(v -> { log("· 앱 업데이트 확인 중…"); checkAppUpdate(true); });   // 버전 글자를 누르면 직접 확인
         col.addView(ver);
 
         root.addView(col);
@@ -274,6 +276,7 @@ public class MainActivity extends Activity {
         startConnPoll();
         loadPrefs();
         selectTab(getSharedPreferences("minihud", MODE_PRIVATE).getInt("tab", TAB_HUD));
+        checkAppUpdate(false);
         log("준비됨. 연결 방식(유선/무선)을 고르고 '연결 / 상태확인'을 누르세요. IP는 비워두면 자동으로 찾습니다(유선=고정 IP, 무선=스캔).");
         refreshButtons();
     }
@@ -281,6 +284,117 @@ public class MainActivity extends Activity {
     private static final String SUB_HUD = "CarPlay 길안내를 계기판·HUD에 표시하는 플러그인을 설치합니다. MINI 전용 · iDrive5/6, 아날로그/디지털 계기판 공용.";
     private static final String SUB_NBT = "구형 BMW NBT(2013–2016)에 유선 Android Auto · CarPlay(JayJay3071)를 설치합니다. NBT Evo 미지원.";
     private static final String SUB_AA = "NBT Evo 에서 Android Auto 를 쓰게 해주는 NBT-AAD 를 설치합니다. 길안내는 계기판·HUD 에도 표시됩니다. MINI 전용 · iDrive6.";
+
+    // ------------------------------------------------------------------ 앱 자체 업데이트 (GitHub 공개 릴리스, 로그인 불필요)
+
+    private static final String ACTION_INSTALL_STATUS = "com.evo6.minihud.INSTALL_STATUS";
+    private LinearLayout updateCard;
+    private TextView updateText;
+    private Button btnUpdate;
+    private volatile com.evo6.minihud.core.AppUpdate.Info pendingUpdate;
+
+    private void buildUpdateCard(LinearLayout col) {
+        updateCard = card();
+        updateCard.setVisibility(View.GONE);
+        updateCard.addView(sectionLabel("새 버전이 있습니다"));
+        updateText = sub("");
+        updateCard.addView(updateText);
+        btnUpdate = button("지금 업데이트", OK, v -> onAppUpdate());
+        updateCard.addView(btnUpdate);
+        col.addView(updateCard);
+    }
+
+    /** 새 앱 버전 확인(백그라운드). manual=true 면 결과를 로그에 남긴다. */
+    private void checkAppUpdate(final boolean manual) {
+        new Thread(() -> {
+            try {
+                final com.evo6.minihud.core.AppUpdate.Info i = com.evo6.minihud.core.AppUpdate.check(
+                        Ota.Source.APP_ANDROID, BuildConfig.VERSION_CODE, ".apk", null, null);
+                if (i == null) {
+                    if (manual) log("· 최신 버전입니다 (v" + BuildConfig.VERSION_NAME + ").");
+                    return;
+                }
+                pendingUpdate = i;
+                runOnUiThread(() -> {
+                    updateText.setText("v" + i.version() + " 이 나왔습니다 (지금 v" + BuildConfig.VERSION_NAME
+                            + "). '지금 업데이트'를 누르면 바로 받아서 설치합니다.");
+                    updateCard.setVisibility(View.VISIBLE);
+                });
+                log("· 새 앱 버전 v" + i.version() + " 이 있습니다 — 맨 위 '지금 업데이트'를 누르세요.");
+            } catch (Exception e) {
+                if (manual) log("· 업데이트 확인 실패: " + e.getMessage());
+            }
+        }, "update-check").start();
+    }
+
+    private void onAppUpdate() {
+        if (busy) return;
+        final com.evo6.minihud.core.AppUpdate.Info i = pendingUpdate;
+        if (i == null) { checkAppUpdate(true); return; }
+        if (!getPackageManager().canRequestPackageInstalls()) {
+            log("· 처음 한 번만: 다음 화면에서 이 앱의 '출처를 알 수 없는 앱 설치'를 허용하고, 돌아와서 '지금 업데이트'를 다시 누르세요.");
+            startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    android.net.Uri.parse("package:" + getPackageName())));
+            return;
+        }
+        bg("앱 업데이트", () -> {
+            log("· 새 버전 v" + i.version() + " 받는 중…");
+            byte[] apk = com.evo6.minihud.core.AppUpdate.download(i, this::log);
+            File f = new File(getCacheDir(), "update.apk");
+            try (java.io.FileOutputStream os = new java.io.FileOutputStream(f)) { os.write(apk); }
+            // 받은 파일이 정말 이 앱의 더 높은 버전인지 확인
+            android.content.pm.PackageInfo pi = getPackageManager().getPackageArchiveInfo(f.getAbsolutePath(), 0);
+            if (pi == null || !getPackageName().equals(pi.packageName))
+                throw new Exception("받은 파일이 이 앱의 설치 파일이 아닙니다.");
+            long vc = android.os.Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+            if (vc <= BuildConfig.VERSION_CODE) throw new Exception("받은 버전이 지금보다 높지 않습니다.");
+            installApk(f);
+            log("· 설치 화면이 뜨면 '업데이트'를 누르세요. 끝나면 새 버전으로 다시 열면 됩니다.");
+        });
+    }
+
+    /** 안드로이드 PackageInstaller 로 설치(사용자 확인 화면은 시스템이 띄움). */
+    private void installApk(File f) throws Exception {
+        android.content.pm.PackageInstaller pkgi = getPackageManager().getPackageInstaller();
+        android.content.pm.PackageInstaller.SessionParams sp = new android.content.pm.PackageInstaller.SessionParams(
+                android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        sp.setAppPackageName(getPackageName());
+        int id = pkgi.createSession(sp);
+        try (android.content.pm.PackageInstaller.Session s = pkgi.openSession(id)) {
+            try (java.io.OutputStream out = s.openWrite("update.apk", 0, f.length());
+                 java.io.InputStream in = new java.io.FileInputStream(f)) {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                s.fsync(out);
+            }
+            android.content.Intent cb = new android.content.Intent(this, MainActivity.class).setAction(ACTION_INSTALL_STATUS);
+            int fl = android.app.PendingIntent.FLAG_UPDATE_CURRENT
+                    | (android.os.Build.VERSION.SDK_INT >= 31 ? android.app.PendingIntent.FLAG_MUTABLE : 0);
+            android.app.PendingIntent p = android.app.PendingIntent.getActivity(this, 0, cb, fl);
+            s.commit(p.getIntentSender());
+        }
+    }
+
+    @Override
+    protected void onNewIntent(android.content.Intent intent) {
+        super.onNewIntent(intent);
+        if (intent == null || !ACTION_INSTALL_STATUS.equals(intent.getAction())) return;
+        int st = intent.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -999);
+        if (st == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            @SuppressWarnings("deprecation")
+            android.content.Intent confirm = intent.getParcelableExtra(android.content.Intent.EXTRA_INTENT);
+            if (confirm != null) {
+                confirm.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(confirm);
+            }
+        } else if (st == android.content.pm.PackageInstaller.STATUS_SUCCESS) {
+            log("· 업데이트 설치 완료.");
+        } else {
+            log("· 업데이트가 설치되지 않았습니다: " + intent.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE)
+                    + " (취소했거나, 지금 앱과 서명이 다른 경우입니다)");
+        }
+    }
 
     /** 탭 바: [CarPlay HUD] [Android Auto] [NBT AA/CP]. */
     private View buildTabBar() {
@@ -1059,7 +1173,7 @@ public class MainActivity extends Activity {
             }
             for (Button b : new Button[]{btnConnect, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch, btnLogOn, btnLogGetOem, btnLogGetCp,
                     btnAaLoad, btnAaDownload, btnAaReboot, btnAaUninstall, btnAaStatus, btnNbtLoad, btnNbtDownload,
-                    btnNbtPrefetch, btnNbtGwSearch, btnNbtRestart, btnNbtUninstall, btnNbtStatus}) {
+                    btnNbtPrefetch, btnNbtGwSearch, btnNbtRestart, btnNbtUninstall, btnNbtStatus, btnUpdate}) {
                 b.setEnabled(!busy);
                 b.setAlpha(busy ? 0.5f : 1f);
             }

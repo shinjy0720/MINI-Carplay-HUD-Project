@@ -99,6 +99,7 @@ public class DesktopMain {
         new javax.swing.Timer(2500, e -> { HuShell x = hu; connected = x != null && x.alive(); connDot.repaint(); }).start();
         subLabel = sub(SUB_HUD);
         root.add(subLabel);
+        root.add(buildUpdatePanel());   // 새 앱 버전이 있을 때만 보임
 
         root.add(section("시작 전 확인"));
         ck1 = check("이 작업은 헤드유닛 고장의 위험이 있고, 작업의 책임은 본인에게 있습니다.");
@@ -227,6 +228,11 @@ public class DesktopMain {
         ver.setForeground(SUB);
         ver.setBorder(new EmptyBorder(8, 0, 0, 0));
         ver.setAlignmentX(Component.LEFT_ALIGNMENT);
+        ver.setToolTipText("눌러서 업데이트 확인");
+        ver.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        ver.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mouseClicked(java.awt.event.MouseEvent e) { log("· 앱 업데이트 확인 중…"); checkAppUpdate(true); }
+        });
 
         JScrollPane sp = new JScrollPane(logArea);
         sp.setBorder(BorderFactory.createLineBorder(CARD));
@@ -245,10 +251,122 @@ public class DesktopMain {
         f.setVisible(true);
 
         loadPrefs();
+        checkAppUpdate(false);
         int savedTab = java.util.prefs.Preferences.userRoot().node("minihud-installer").getInt("tab", 0);
         tabs.setSelectedIndex(savedTab >= 0 && savedTab <= 2 ? savedTab : 0);
         log("준비됨. 연결 방식(유선/무선)을 고르고 '연결 / 상태확인'을 누르세요. IP는 비워두면 자동으로 찾습니다(유선=고정 IP, 무선=스캔).");
         refresh();
+    }
+
+    // ------------------------------------------------------------------ 앱 자체 업데이트 (GitHub 공개 릴리스, 로그인 불필요)
+
+    private static final String EXE_NAME = "MINI-Carplay-HUD-AndroidAuto.exe";
+    private JPanel updatePanel;
+    private JLabel updateLabel;
+    private JButton btnUpdate;
+    private volatile com.evo6.minihud.core.AppUpdate.Info pendingUpdate;
+
+    private JPanel buildUpdatePanel() {
+        updatePanel = row();
+        updatePanel.setBorder(new EmptyBorder(8, 0, 4, 0));
+        updateLabel = new JLabel("");
+        updateLabel.setForeground(OK);
+        btnUpdate = button("지금 업데이트", OK, e -> onAppUpdate());
+        updatePanel.add(updateLabel);
+        updatePanel.add(Box.createHorizontalStrut(10));
+        updatePanel.add(btnUpdate);
+        updatePanel.add(Box.createHorizontalGlue());
+        updatePanel.setVisible(false);
+        return updatePanel;
+    }
+
+    /** 설치된(jpackage) 실행 파일로 돌 때의 빌드 번호. 개발 실행이면 -1(자동 업데이트 안 함). */
+    private static int appBuild() {
+        if (System.getProperty("jpackage.app-path") == null) return -1;
+        return com.evo6.minihud.core.AppUpdate.buildOf(System.getProperty("app.version", ""));
+    }
+
+    private void checkAppUpdate(boolean manual) {
+        final int cur = appBuild();
+        if (cur <= 0) { if (manual) log("· 개발 실행(설치된 exe 아님)이라 자동 업데이트를 하지 않습니다."); return; }
+        new Thread(() -> {
+            try {
+                com.evo6.minihud.core.AppUpdate.Info i = com.evo6.minihud.core.AppUpdate.check(
+                        Ota.Source.APP_PC, cur, ".zip", "win64", null);
+                if (i == null) { if (manual) log("· 최신 버전입니다 (v" + System.getProperty("app.version") + ")."); return; }
+                pendingUpdate = i;
+                SwingUtilities.invokeLater(() -> {
+                    updateLabel.setText("새 버전 v" + i.version() + " 이 나왔습니다 (지금 v" + System.getProperty("app.version") + ").");
+                    updatePanel.setVisible(true);
+                    updatePanel.revalidate();
+                });
+                log("· 새 앱 버전 v" + i.version() + " 이 있습니다 — 위의 '지금 업데이트'를 누르세요.");
+            } catch (Exception e) {
+                if (manual) log("· 업데이트 확인 실패: " + e.getMessage());
+            }
+        }, "update-check").start();
+    }
+
+    private void onAppUpdate() {
+        if (busy) return;
+        final com.evo6.minihud.core.AppUpdate.Info i = pendingUpdate;
+        if (i == null) { checkAppUpdate(true); return; }
+        String appPath = System.getProperty("jpackage.app-path");
+        if (appPath == null) { log("· 설치된 exe 로 실행할 때만 업데이트할 수 있습니다."); return; }
+        bg("앱 업데이트", () -> {
+            File appDir = new File(appPath).getAbsoluteFile().getParentFile();
+            log("· 새 버전 v" + i.version() + " 받는 중…");
+            byte[] zip = com.evo6.minihud.core.AppUpdate.download(i, this::log);
+            File tmpRoot = Files.createTempDirectory("minihud-update-").toFile();
+            Ota.unzipTo(zip, new File(tmpRoot, "new"), this::log);
+            File newDir = findExeDir(new File(tmpRoot, "new"));
+            if (newDir == null) throw new Exception("받은 zip 에 " + EXE_NAME + " 가 없습니다.");
+            File bat = new File(tmpRoot, "update.bat");
+            Files.write(bat.toPath(), updaterScript(ProcessHandle.current().pid(), newDir, appDir, tmpRoot)
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            log("· 받기 완료. 프로그램을 닫고 새 버전으로 바꾼 뒤 다시 엽니다…");
+            new ProcessBuilder("cmd", "/c", "start", "", "/min", bat.getAbsolutePath())
+                    .directory(tmpRoot).start();
+            Thread.sleep(800);
+            System.exit(0);
+        });
+    }
+
+    private static File findExeDir(File dir) {
+        File[] ch = dir.listFiles();
+        if (ch == null) return null;
+        for (File f : ch) if (f.isFile() && f.getName().equalsIgnoreCase(EXE_NAME)) return dir;
+        for (File f : ch) if (f.isDirectory()) { File r = findExeDir(f); if (r != null) return r; }
+        return null;
+    }
+
+    /** 지금 프로그램이 끝나기를 기다렸다가 새 파일로 덮어쓰고 다시 실행하는 배치 파일. */
+    static String updaterScript(long pid, File newDir, File appDir, File tmpRoot) {
+        String src = newDir.getAbsolutePath(), dst = appDir.getAbsolutePath(), tmp = tmpRoot.getAbsolutePath();
+        return String.join("\r\n",
+                "@echo off",
+                "chcp 65001 >nul",
+                "title MINI Carplay HUD ^& Android Auto update",
+                "set /a n=0",
+                ":wait",
+                "tasklist /FI \"PID eq " + pid + "\" /FO CSV /NH 2>nul | findstr /C:\"\\\"" + pid + "\\\"\" >nul",
+                "if not errorlevel 1 (",
+                "  set /a n+=1",
+                "  if %n% GEQ 60 goto copy",
+                "  timeout /t 1 /nobreak >nul",
+                "  goto wait",
+                ")",
+                ":copy",
+                "robocopy \"" + src + "\" \"" + dst + "\" /E /R:10 /W:1 /NFL /NDL /NJH /NJS /NP >nul",
+                "if errorlevel 8 (",
+                "  echo Update copy failed. Check that the folder is writable, then run the update again.",
+                "  pause",
+                "  exit /b 1",
+                ")",
+                "start \"\" \"" + dst + "\\" + EXE_NAME + "\"",
+                "rmdir /s /q \"" + tmp + "\\new\"",
+                "(goto) 2>nul & del \"%~f0\"",
+                "");
     }
 
     private static final String SUB_HUD = "CarPlay 길안내를 계기판·HUD에 표시하는 플러그인을 설치합니다. MINI 전용 · iDrive5/6, 아날로그/디지털 계기판 공용.";
@@ -834,7 +952,7 @@ public class DesktopMain {
             btnNbtInstall.setEnabled(ready);
             for (JButton b : new JButton[]{btnConnect, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch, btnLogOn, btnLogGetOem, btnLogGetCp,
                     btnAaLoad, btnAaDownload, btnAaReboot, btnAaUninstall, btnAaStatus, btnNbtLoad, btnNbtDownload,
-                    btnNbtPrefetch, btnNbtGwSearch, btnNbtRestart, btnNbtUninstall, btnNbtStatus}) b.setEnabled(!busy);
+                    btnNbtPrefetch, btnNbtGwSearch, btnNbtRestart, btnNbtUninstall, btnNbtStatus, btnUpdate}) b.setEnabled(!busy);
         });
     }
 
