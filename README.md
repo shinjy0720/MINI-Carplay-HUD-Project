@@ -65,6 +65,7 @@ SSH/재부팅/UI는 자매 프로젝트(안심주행 패처)의 검증된 코드
 
 - **공식**: 릴리스 자산 `nbt-aad` + `Releases.zip`(+ `pf_aa`)을 각각 받아 GitHub 가 기록한 SHA-256 으로 검증합니다.
 - **우리 커스텀**: `Repack Android Auto (NBT-AAD) -> release` 워크플로가 공식 릴리스를 그대로(재빌드 없이) `mini-aa-payload-<태그>.zip` + `SHA256SUMS.txt` 로 묶어 `aa-<태그>` 릴리스로 발행합니다. Actions 에서 태그를 넣고(비우면 최신 정식) 실행하세요. `aa-` 릴리스는 HUD 탭 목록에 나오지 않습니다.
+- **한국어 메뉴**(우리 커스텀만): 재포장 때 `patch/ko_aa_texts.py` 가 `NbtAad_ALL_Texts.zip` 에 `ko-KR.txt`/`ko.txt` 를 추가하고(한국어로 설정된 iDrive 에서 표시), 언어 설정과 상관없이 영어로 고정된 XML 라벨 몇 개(차량 제조사·자동·즐겨찾기 바 숨기기 등)도 한국어로 바꿉니다. 바이너리는 그대로입니다. 워크플로 입력 `korean` / `korean_xml` 로 끌 수 있고, 같은 태그를 다시 만들면 `aa-<태그>-r2` 처럼 새 릴리스가 됩니다. 새 버전에서 생긴 문구는 영어로 남고 워크플로 로그에 id 가 표시되니 `KO` 에 추가하면 됩니다.
 - payload 모양(두 소스 공통): `androidauto/nbt-aad`, `androidauto/pf_aa`, `androidauto/plugin/`(libNbtAad.so, NbtAad.manifest, NbtAad.xml, NbtAad_ALL_Texts.zip, NbtAad_ALL_Images.zip), `VERSION.txt`.
 - **설치**(`AaInstallEngine`): 공식 install.md / updating.md 의 손 설치를 그대로 자동화합니다 — 실행 중이면 멈춤 → 쓰기 모드 → `nbt-aad` 를 `/opt/aa/`, 플러그인 5개를 `/opt/hmi/ID5/data/ro/Plugins/NbtAad/` 로(업로드·복사 모두 바이트 검증). 이전 버전은 `/opt/aa/nbt-aad.old`, `/opt/aa/NbtAad.old` 로 남기고, 중간에 실패하면 이전 버전으로 되돌립니다. NBTApps 로 이미 설치돼 있으면 중단합니다. 차량 제조사 설정이 없으면 `mini` 로 둡니다. 설치 후 **재부팅**해야 미디어/라디오 메뉴에 나타납니다.
 - **방화벽(PF) 규칙**: 최신 nbt-aad 는 첫 실행 때 스스로 설치합니다. `pf_aa` 가 든 옛 릴리스면 설치 때 `pf_aa --install`.

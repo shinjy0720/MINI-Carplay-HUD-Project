@@ -1,7 +1,9 @@
 name: Repack Android Auto (NBT-AAD) -> release
 
 # Sq00ky/Supra-iDrive6-Android-Auto 의 공식 릴리스(nbt-aad + Releases.zip + pf_aa)를
-# 우리 앱 AA payload 포맷으로 재포장해 "aa-<태그>" 릴리스로 발행한다. 재빌드 없이 공식 바이너리 그대로.
+# 우리 앱 AA payload 포맷으로 재포장해 "aa-<태그>" 릴리스로 발행한다. 바이너리는 재빌드 없이 공식 그대로.
+# 기본으로 iDrive 메뉴를 한국어로 바꾼다(patch/ko_aa_texts.py: 텍스트 파일 + XML 고정 라벨, 재컴파일 없음).
+# 같은 태그가 이미 있으면 aa-<태그>-r2, -r3 … 으로 새로 발행한다(발행된 릴리스는 바꾸지 않음).
 #
 #   mini-aa-payload-<태그>.zip
 #     androidauto/nbt-aad, androidauto/pf_aa(있으면), androidauto/plugin/<플러그인 5개>,
@@ -18,6 +20,14 @@ on:
         description: "공식 NBT-AAD 태그 (예: v1.9.124). 비우면 최신 정식 릴리스"
         required: false
         default: ""
+      korean:
+        description: "iDrive 메뉴 한국어 (ko-KR.txt 추가) (true/false)"
+        required: true
+        default: "true"
+      korean_xml:
+        description: "XML 고정 라벨도 한국어로 (차량 제조사·자동 등) (true/false)"
+        required: true
+        default: "true"
 
 permissions:
   contents: write
@@ -54,10 +64,14 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "pre=$PRE" >> "$GITHUB_OUTPUT"
           { echo "title<<EOF"; echo "$TITLE"; echo "EOF"; } >> "$GITHUB_OUTPUT"
-          if gh release view "aa-$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "이미 aa-$TAG 릴리스가 있습니다. 발행된 버전은 바꾸지 않습니다(필요하면 먼저 지우세요)."; exit 1
-          fi
-          echo "upstream: $TAG (prerelease=$PRE) — $TITLE"
+          # 우리 태그: aa-<태그>, 이미 있으면 -r2, -r3 … (발행된 릴리스는 바꾸지 않는다)
+          OUT="aa-$TAG"; n=1
+          while gh api "repos/$GITHUB_REPOSITORY/releases/tags/$OUT" >/dev/null 2>&1; do
+            n=$((n+1)); OUT="aa-$TAG-r$n"
+          done
+          echo "out=$OUT" >> "$GITHUB_OUTPUT"
+          echo "zip=mini-aa-payload-${OUT#aa-}.zip" >> "$GITHUB_OUTPUT"
+          echo "upstream: $TAG (prerelease=$PRE) — $TITLE  →  $OUT"
 
       - name: Download + verify upstream assets
         env:
@@ -95,6 +109,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.rel.outputs.tag }}
+          OUT: ${{ steps.rel.outputs.out }}
+          ZIP: ${{ steps.rel.outputs.zip }}
+          KOREAN: ${{ github.event.inputs.korean }}
+          KOREAN_XML: ${{ github.event.inputs.korean_xml }}
         shell: bash
         run: |
           set -euo pipefail
@@ -110,30 +128,39 @@ jobs:
               if n in need and not info.is_dir():
                   open("out/androidauto/plugin/" + n, "wb").write(z.read(info))
           EOF
-          printf '%s\n' "$TAG" > out/androidauto/VERSION.txt
+          if [ "$KOREAN" = "true" ]; then
+            if [ "$KOREAN_XML" = "true" ]; then python3 patch/ko_aa_texts.py out/androidauto/plugin --xml
+            else python3 patch/ko_aa_texts.py out/androidauto/plugin; fi
+            MOD="iDrive menu texts translated to Korean (ko-KR.txt added; binaries unmodified)."
+          else
+            MOD="Repackaged without modification."
+          fi
+          printf '%s\n' "$OUT" > out/androidauto/VERSION.txt
           # PolyForm Noncommercial: 라이선스 사본과 Required Notice 를 함께 배포
           gh api "repos/$UPSTREAM/contents/LICENSE.md?ref=$TAG" -H "Accept: application/vnd.github.raw" > out/androidauto/LICENSE.md
           cat > out/androidauto/NOTICE.txt <<EOF
           Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/$UPSTREAM)
-          Repackaged without modification from release $TAG for the MINI installer app.
+          From release $TAG, repackaged for the MINI Carplay HUD & Android Auto installer app.
+          $MOD
           Licensed under PolyForm Noncommercial 1.0.0 (see LICENSE.md). Not for sale.
           EOF
           cd out
-          zip -r -q "mini-aa-payload-$TAG.zip" androidauto
-          sha256sum "mini-aa-payload-$TAG.zip" | tee SHA256SUMS.txt
+          zip -r -q "$ZIP" androidauto
+          sha256sum "$ZIP" | tee SHA256SUMS.txt
           ls -la androidauto androidauto/plugin
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: aa-${{ steps.rel.outputs.tag }}
-          name: MINI Android Auto ${{ steps.rel.outputs.tag }} (NBT-AAD 공식 ${{ steps.rel.outputs.tag }} 재포장)
+          tag_name: ${{ steps.rel.outputs.out }}
+          name: MINI Android Auto ${{ steps.rel.outputs.out }} (NBT-AAD 공식 ${{ steps.rel.outputs.tag }}${{ github.event.inputs.korean == 'true' && ' · 한국어 메뉴' || '' }})
           prerelease: ${{ steps.rel.outputs.pre == 'true' }}
           make_latest: false
           body: |
             Sq00ky/Supra-iDrive6-Android-Auto 공식 릴리스 **${{ steps.rel.outputs.tag }}** 을(를)
             우리 앱 Android Auto payload 포맷으로 재포장했습니다. 바이너리는 공식 그대로이고(재빌드 없음),
             GitHub 가 기록한 SHA-256 으로 대조한 뒤 묶었습니다.
+            ${{ github.event.inputs.korean == 'true' && 'iDrive 메뉴 한국어: ko-KR.txt 추가(한국어로 설정된 iDrive 에서 표시)' || '메뉴는 원본 그대로(영어)' }}${{ github.event.inputs.korean == 'true' && github.event.inputs.korean_xml == 'true' && ' + 고정 라벨(차량 제조사·자동 등) 한국어' || '' }}.
 
             원본 제목: ${{ steps.rel.outputs.title }}
 
@@ -142,5 +169,5 @@ jobs:
             NBT-AAD 는 PolyForm Noncommercial 1.0.0 라이선스입니다(개인·취미용, 판매 금지).
             Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
           files: |
-            out/mini-aa-payload-${{ steps.rel.outputs.tag }}.zip
+            out/${{ steps.rel.outputs.zip }}
             out/SHA256SUMS.txt
