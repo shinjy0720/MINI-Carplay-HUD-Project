@@ -56,12 +56,13 @@ SSH/재부팅/UI는 자매 프로젝트(안심주행 패처)의 검증된 코드
 
 ## Android Auto 탭 (NBT-AAD)
 
-앱은 탭 두 개로 나뉩니다. 위쪽 [시작 전 확인]·[연결]은 공통입니다.
+앱은 탭 세 개로 나뉩니다. 위쪽 [시작 전 확인]·[연결]은 공통입니다.
 
 | 탭 | 릴리스 소스 | 지금 되는 것 |
 |---|---|---|
 | CarPlay HUD | MINI용 커스텀(`v*` 태그) / bugfinderx 원본 | 목록·다운로드·설치·되돌리기·진단 로그 |
 | Android Auto | MINI용 커스텀(`aa-*` 태그) / [Sq00ky 공식](https://github.com/Sq00ky/Supra-iDrive6-Android-Auto/releases) | 목록·미리 받기·설치·재부팅·되돌리기·상태확인 |
+| NBT AA/CP | [JayJay3071/nbt-android-auto](https://github.com/JayJay3071/nbt-android-auto/releases) (구형 NBT 용, NBT Evo 미지원) | 목록·파일 골라 다운로드 폴더에 저장(설치는 개발자 설치 프로그램) |
 
 - **공식**: 릴리스 자산 `nbt-aad` + `Releases.zip`(+ `pf_aa`)을 각각 받아 GitHub 가 기록한 SHA-256 으로 검증합니다.
 - **MINI용 커스텀**: `Repack Android Auto (NBT-AAD) -> release` 워크플로가 공식 릴리스를 그대로(재빌드 없이) `mini-aa-payload-<태그>.zip` + `SHA256SUMS.txt` 로 묶어 `aa-<태그>` 릴리스로 발행합니다. Actions 에서 태그를 넣고(비우면 최신 정식) 실행하세요. `aa-` 릴리스는 HUD 탭 목록에 나오지 않습니다.

@@ -48,6 +48,11 @@ public class DesktopMain {
     private JButton btnAaLoad, btnAaDownload, btnAaInstall, btnAaReboot, btnAaUninstall, btnAaStatus;
     private volatile List<Ota.Release> aaReleases = new ArrayList<>();
     private JLabel subLabel;
+
+    // --- NBT AA/CP 탭 ---
+    private JComboBox<String> nbtReleaseCombo, nbtAssetCombo;
+    private JButton btnNbtLoad, btnNbtDownload;
+    private volatile List<Ota.Release> nbtReleases = new ArrayList<>();
     private JTabbedPane tabs;
     private volatile HuShell hu;
     private volatile boolean busy;
@@ -190,17 +195,20 @@ public class DesktopMain {
         root.add(logRow);
 
         buildAaPane(aa);
+        JPanel nbt = pane();
+        buildNbtPane(nbt);
         root = outer;
         tabs = new JTabbedPane();
         tabs.addTab("CarPlay HUD", hud);
         tabs.addTab("Android Auto", aa);
+        tabs.addTab("NBT AA/CP", nbt);
         tabs.setAlignmentX(Component.LEFT_ALIGNMENT);
         tabs.setBackground(CARD);
         tabs.setForeground(Color.BLACK);
         tabs.addChangeListener(e -> {
-            boolean isAa = tabs.getSelectedIndex() == 1;
-            subLabel.setText(subHtml(isAa ? SUB_AA : SUB_HUD));
-            java.util.prefs.Preferences.userRoot().node("minihud-installer").putInt("tab", isAa ? 1 : 0);
+            int ti = tabs.getSelectedIndex();
+            subLabel.setText(subHtml(ti == 1 ? SUB_AA : ti == 2 ? SUB_NBT : SUB_HUD));
+            java.util.prefs.Preferences.userRoot().node("minihud-installer").putInt("tab", ti);
         });
         root.add(Box.createVerticalStrut(10));
         root.add(tabs);
@@ -234,13 +242,94 @@ public class DesktopMain {
         f.setVisible(true);
 
         loadPrefs();
-        tabs.setSelectedIndex(java.util.prefs.Preferences.userRoot().node("minihud-installer").getInt("tab", 0) == 1 ? 1 : 0);
+        int savedTab = java.util.prefs.Preferences.userRoot().node("minihud-installer").getInt("tab", 0);
+        tabs.setSelectedIndex(savedTab >= 0 && savedTab <= 2 ? savedTab : 0);
         log("준비됨. 연결 방식(유선/무선)을 고르고 '연결 / 상태확인'을 누르세요. IP는 비워두면 자동으로 찾습니다(유선=고정 IP, 무선=스캔).");
         refresh();
     }
 
     private static final String SUB_HUD = "CarPlay 길안내를 계기판·HUD에 표시하는 플러그인을 설치합니다. MINI 전용 · iDrive5/6, 아날로그/디지털 계기판 공용.";
     private static final String SUB_AA = "NBT Evo 에서 Android Auto 를 쓰게 해주는 NBT-AAD 를 설치합니다. 길안내는 계기판·HUD 에도 표시됩니다. MINI 전용 · iDrive6.";
+
+    // ------------------------------------------------------------------ NBT AA/CP 탭 (JayJay3071, 받기만)
+
+    private static final String SUB_NBT = "구형 BMW NBT(2013–2016)용 유선 Android Auto · CarPlay(JayJay3071) 릴리스를 보고 받습니다. NBT Evo 미지원 · 설치는 개발자 설치 프로그램으로.";
+
+    private void buildNbtPane(JPanel root) {
+        root.add(section("NBT AA/CP 릴리스 (JayJay3071)"));
+        root.add(sub("'릴리스 불러오기'로 버전 목록을 받고, 버전과 파일을 골라 '다운로드 폴더에 저장'을 누르세요. 맨 위가 최신이고, [프리릴리스]는 시험판입니다."));
+        JPanel relRow = row();
+        nbtReleaseCombo = new JComboBox<>(new String[]{"(릴리스 불러오기를 누르세요)"});
+        nbtReleaseCombo.setMaximumSize(new Dimension(420, 30));
+        nbtReleaseCombo.setPreferredSize(new Dimension(420, 28));
+        nbtReleaseCombo.addActionListener(e -> showNbtAssets(nbtReleaseCombo.getSelectedIndex()));
+        btnNbtLoad = button("릴리스 불러오기", CARD, e -> onNbtLoadReleases());
+        relRow.add(nbtReleaseCombo);
+        relRow.add(Box.createHorizontalStrut(8));
+        relRow.add(btnNbtLoad);
+        relRow.add(Box.createHorizontalGlue());
+        root.add(relRow);
+        JPanel assetRow = row();
+        nbtAssetCombo = new JComboBox<>(new String[]{"(파일)"});
+        nbtAssetCombo.setMaximumSize(new Dimension(420, 30));
+        nbtAssetCombo.setPreferredSize(new Dimension(420, 28));
+        btnNbtDownload = button("다운로드 폴더에 저장", OK, e -> onNbtDownload());
+        assetRow.add(nbtAssetCombo);
+        assetRow.add(Box.createHorizontalStrut(8));
+        assetRow.add(btnNbtDownload);
+        assetRow.add(Box.createHorizontalGlue());
+        root.add(assetRow);
+        root.add(sub("GitHub 가 기록한 SHA-256(없으면 릴리스의 SHA256SUMS.txt)으로 검증한 뒤 '다운로드' 폴더에 저장합니다."));
+
+        root.add(section("알아둘 것"));
+        root.add(sub("· 구형 BMW NBT(2013–2016, CIC 다음 세대) 용 유선 Android Auto · 유선 CarPlay 입니다. NBT Evo 는 지원하지 않습니다(개발자 안내) — MINI 의 NBT Evo 에는 앞의 두 탭을 쓰세요."));
+        root.add(sub("· 설치는 이 앱이 아니라 개발자의 설치 프로그램으로 합니다: Windows 는 NBT-AndroidAuto-Installer…exe, 그 외는 Python 패키지(…Python…zip). 헤드유닛 SSH root 접속이 필요합니다."));
+        root.add(sub("· 시험 단계(프리릴리스)이며 개발자 차량 몇 대에서만 확인됐습니다. 설치 방법·주의 사항은 github.com/JayJay3071/nbt-android-auto 를 꼭 읽으세요."));
+        root.add(sub("· 라이선스: 바이너리 릴리스는 PolyForm Noncommercial 1.0.0 (무료·판매 금지)."));
+    }
+
+    private void showNbtAssets(int pos) {
+        if (nbtAssetCombo == null) return;
+        nbtAssetCombo.removeAllItems();
+        List<Ota.Release> rs = nbtReleases;
+        if (rs == null || pos < 0 || pos >= rs.size()) { nbtAssetCombo.addItem("(파일)"); return; }
+        List<Ota.Asset> as = rs.get(pos).assets;
+        if (as.isEmpty()) nbtAssetCombo.addItem("(파일 없음)");
+        for (Ota.Asset a : as) nbtAssetCombo.addItem(a.name);
+    }
+
+    private void onNbtLoadReleases() {
+        if (busy) return;
+        bg("NBT 릴리스", () -> {
+            log("· NBT AA/CP 릴리스 (JayJay3071/nbt-android-auto)");
+            List<Ota.Release> rs = Ota.listReleases(Ota.Source.NBT_JJ, this::log);
+            this.nbtReleases = rs;
+            SwingUtilities.invokeLater(() -> {
+                nbtReleaseCombo.removeAllItems();
+                if (rs.isEmpty()) nbtReleaseCombo.addItem("(릴리스 없음)");
+                else for (int i = 0; i < rs.size(); i++) nbtReleaseCombo.addItem(rs.get(i).label() + (i == 0 ? "  (최신)" : ""));
+                showNbtAssets(rs.isEmpty() ? -1 : 0);
+            });
+        });
+    }
+
+    private void onNbtDownload() {
+        if (busy) return;
+        final List<Ota.Release> rs = nbtReleases;
+        final int ri = nbtReleaseCombo.getSelectedIndex();
+        final int ai = nbtAssetCombo.getSelectedIndex();
+        if (rs == null || ri < 0 || ri >= rs.size()) { log("· 먼저 '릴리스 불러오기'를 누르세요."); return; }
+        final Ota.Release r = rs.get(ri);
+        if (ai < 0 || ai >= r.assets.size()) { log("· 받을 파일을 고르세요."); return; }
+        final Ota.Asset a = r.assets.get(ai);
+        bg("NBT 다운로드", () -> {
+            log("· " + r.tag + " / " + a.name);
+            byte[] data = Ota.downloadVerified(r, a, this::log);
+            File out = new File(downloadsDir(), a.name.replaceAll("[\\\\/:*?\"<>|]", "_"));
+            Files.write(out.toPath(), data);
+            log("· 저장됨: " + out.getAbsolutePath());
+        });
+    }
 
     private void buildAaPane(JPanel root) {
         root.add(section("Android Auto 버전 (릴리스)"));
@@ -619,7 +708,7 @@ public class DesktopMain {
             btnInstall.setEnabled(ready);
             btnAaInstall.setEnabled(ready);
             for (JButton b : new JButton[]{btnConnect, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch, btnLogOn, btnLogGetOem, btnLogGetCp,
-                    btnAaLoad, btnAaDownload, btnAaReboot, btnAaUninstall, btnAaStatus}) b.setEnabled(!busy);
+                    btnAaLoad, btnAaDownload, btnAaReboot, btnAaUninstall, btnAaStatus, btnNbtLoad, btnNbtDownload}) b.setEnabled(!busy);
         });
     }
 

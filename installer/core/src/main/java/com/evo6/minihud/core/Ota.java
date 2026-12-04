@@ -112,18 +112,20 @@ public final class Ota {
     public static final String AA_DAEMON = "nbt-aad", AA_PLUGIN_ZIP = "Releases.zip", AA_PF = "pf_aa";
 
     /** 어느 제품의 payload 인지. */
-    public enum Product { HUD, AA }
+    public enum Product { HUD, AA, NBT }
 
     /**
      * 릴리스 소스.
      *  - OURS / UPSTREAM      : CarPlay HUD (MINI용 커스텀 / bugfinderx 원본)
      *  - AA_OURS / AA_OFFICIAL: Android Auto (우리 재포장 / Sq00ky NBT-AAD 공식)
+     *  - NBT_JJ               : NBT AA/CP — JayJay3071/nbt-android-auto (구형 NBT 용, 릴리스 파일을 그대로 받기만 함)
      */
     public enum Source {
         OURS(Product.HUD, OWNER, REPO, null, AA_TAG_PREFIX, "mini-hud-payload"),
         UPSTREAM(Product.HUD, "bugfinderx", "Carplay-advanced-installer", "UpdateFileOnly", null, null),  // "Update File Only" 라인만
         AA_OURS(Product.AA, OWNER, REPO, AA_TAG_PREFIX, null, "mini-aa-payload"),
-        AA_OFFICIAL(Product.AA, "Sq00ky", "Supra-iDrive6-Android-Auto", null, null, null);
+        AA_OFFICIAL(Product.AA, "Sq00ky", "Supra-iDrive6-Android-Auto", null, null, null),
+        NBT_JJ(Product.NBT, "JayJay3071", "nbt-android-auto", null, null, null);
         public final Product product;
         public final String owner, repo, tagPrefix, excludePrefix, zipPrefix;
         Source(Product p, String o, String r, String tp, String ex, String zp) {
@@ -189,6 +191,13 @@ public final class Ota {
         String name = firstString(json, "name");  // 릴리스 이름(태그 뒤 첫 "name"); 자산 name 보다 앞
         boolean pre = firstBool(json, "prerelease");
         List<Asset> assets = parseAssets(json);
+        if (src != null && src.product == Product.NBT) {
+            // 설치는 개발자 설치 프로그램이 한다 — 파일이 하나라도 있으면 목록에 올린다
+            if (assets.isEmpty()) return null;
+            String sums = null;
+            for (Asset a : assets) if (a.name.equalsIgnoreCase("SHA256SUMS.txt")) sums = a.url;
+            return new Release(tag, name, null, sums, pre, assets);
+        }
         if (src != null && src.isAaOfficial()) {
             Asset d = null, z = null;
             for (Asset a : assets) { if (a.name.equals(AA_DAEMON)) d = a; else if (a.name.equals(AA_PLUGIN_ZIP)) z = a; }
@@ -244,6 +253,25 @@ public final class Ota {
         int j = i + needle.length();
         while (j < json.length() && (json.charAt(j) == ' ' || json.charAt(j) == ':' || json.charAt(j) == '\t')) j++;
         return json.startsWith("true", j);
+    }
+
+    /**
+     * 자산 1개를 받아 검증: GitHub digest 가 있으면 그것으로, 없으면 릴리스의 SHA256SUMS.txt 에서 이름으로 찾아 대조.
+     * 둘 다 없으면 경고만 하고 받는다.
+     */
+    public static byte[] downloadVerified(Release r, Asset a, Log log) throws IOException {
+        if (a.sha256 != null || r.sumsUrl == null || a.name.equalsIgnoreCase("SHA256SUMS.txt")) return downloadAsset(a, log);
+        String sums = new String(get(r.sumsUrl, log), "UTF-8");
+        String want = null;
+        for (String line : sums.split("\\r?\\n")) {
+            String[] p = line.trim().split("\\s+\\*?", 2);
+            if (p.length == 2 && p[1].trim().equals(a.name) && p[0].matches("[0-9a-fA-F]{64}")) want = p[0].toLowerCase();
+        }
+        if (want == null) {
+            if (log != null) log.line("  참고: SHA256SUMS.txt 에 " + a.name + " 항목이 없어 해시 검증 없이 받습니다.");
+            return downloadAsset(a, log);
+        }
+        return downloadAsset(new Asset(a.name, a.url, want), log);
     }
 
     /** 자산 1개를 받아 GitHub digest(있으면)로 검증한다. 없으면 경고만. */

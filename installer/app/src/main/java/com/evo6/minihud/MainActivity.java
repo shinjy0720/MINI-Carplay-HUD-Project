@@ -47,6 +47,7 @@ import java.util.List;
  * 화면: 위쪽 [시작 전 확인]·[연결]은 공통, 그 아래 탭 두 개.
  *   - CarPlay HUD  : HUD 플러그인 릴리스(MINI용 커스텀 / bugfinderx 원본) + 설치·되돌리기·진단 로그
  *   - Android Auto : NBT-AAD 릴리스(우리 재포장 / Sq00ky 공식) + 설치·재부팅·되돌리기·상태확인
+ *   - NBT AA/CP    : JayJay3071/nbt-android-auto 릴리스 목록·다운로드(구형 NBT 용, 설치는 개발자 설치 프로그램)
  */
 public class MainActivity extends Activity {
 
@@ -66,9 +67,9 @@ public class MainActivity extends Activity {
     private volatile List<Ota.Release> releases = new ArrayList<>();
 
     // --- 탭 ---
-    private static final int TAB_HUD = 0, TAB_AA = 1;
-    private Button tabHud, tabAa;
-    private LinearLayout hudPane, aaPane;
+    private static final int TAB_HUD = 0, TAB_AA = 1, TAB_NBT = 2;
+    private Button tabHud, tabAa, tabNbt;
+    private LinearLayout hudPane, aaPane, nbtPane;
     private TextView subView;
 
     // --- Android Auto 탭 ---
@@ -76,6 +77,11 @@ public class MainActivity extends Activity {
     private Spinner aaReleaseSpinner;
     private Button btnAaLoad, btnAaDownload, btnAaInstall, btnAaReboot, btnAaUninstall, btnAaStatus;
     private volatile List<Ota.Release> aaReleases = new ArrayList<>();
+
+    // --- NBT AA/CP 탭 ---
+    private Spinner nbtReleaseSpinner, nbtAssetSpinner;
+    private Button btnNbtLoad, btnNbtDownload;
+    private volatile List<Ota.Release> nbtReleases = new ArrayList<>();
 
     private volatile HuShell hu;        // 열린 세션
     private volatile boolean busy;
@@ -175,8 +181,10 @@ public class MainActivity extends Activity {
         col.addView(buildTabBar());
         hudPane = vbox();
         aaPane = vbox();
+        nbtPane = vbox();
         col.addView(hudPane);
         col.addView(aaPane);
+        col.addView(nbtPane);
 
         // ================= CarPlay HUD 탭 =================
         // --- 설치 버전 ---
@@ -232,6 +240,9 @@ public class MainActivity extends Activity {
         // ================= Android Auto 탭 =================
         buildAaPane();
 
+        // ================= NBT AA/CP 탭 =================
+        buildNbtPane();
+
         // --- 진행 로그 ---
         LinearLayout c5 = card();
         c5.addView(sectionLabel("진행 로그"));
@@ -267,9 +278,10 @@ public class MainActivity extends Activity {
     }
 
     private static final String SUB_HUD = "CarPlay 길안내를 계기판·HUD에 표시하는 플러그인을 설치합니다. MINI 전용 · iDrive5/6, 아날로그/디지털 계기판 공용.";
+    private static final String SUB_NBT = "구형 BMW NBT(2013–2016)용 유선 Android Auto · CarPlay(JayJay3071) 릴리스를 보고 받습니다. NBT Evo 미지원 · 설치는 개발자 설치 프로그램으로.";
     private static final String SUB_AA = "NBT Evo 에서 Android Auto 를 쓰게 해주는 NBT-AAD 를 설치합니다. 길안내는 계기판·HUD 에도 표시됩니다. MINI 전용 · iDrive6.";
 
-    /** 탭 바: [CarPlay HUD] [Android Auto]. */
+    /** 탭 바: [CarPlay HUD] [Android Auto] [NBT AA/CP]. */
     private View buildTabBar() {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
@@ -278,11 +290,15 @@ public class MainActivity extends Activity {
         bar.setLayoutParams(blp);
         tabHud = button("CarPlay HUD", CARD2, v -> selectTab(TAB_HUD));
         tabAa = button("Android Auto", CARD2, v -> selectTab(TAB_AA));
-        for (Button t : new Button[]{tabHud, tabAa}) {
+        tabNbt = button("NBT AA/CP", CARD2, v -> selectTab(TAB_NBT));
+        for (Button t : new Button[]{tabHud, tabAa, tabNbt}) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             lp.topMargin = 0;
-            lp.rightMargin = t == tabHud ? dp(4) : 0;
-            lp.leftMargin = t == tabAa ? dp(4) : 0;
+            lp.rightMargin = t == tabNbt ? 0 : dp(3);
+            lp.leftMargin = t == tabHud ? 0 : dp(3);
+            t.setTextSize(13f);
+            t.setSingleLine(true);
+            t.setPadding(dp(4), t.getPaddingTop(), dp(4), t.getPaddingBottom());
             t.setLayoutParams(lp);
             bar.addView(t);
         }
@@ -290,15 +306,88 @@ public class MainActivity extends Activity {
     }
 
     private void selectTab(int tab) {
-        boolean aa = tab == TAB_AA;
-        hudPane.setVisibility(aa ? View.GONE : View.VISIBLE);
-        aaPane.setVisibility(aa ? View.VISIBLE : View.GONE);
-        tabHud.setBackgroundColor(aa ? CARD2 : ACCENT);
-        tabAa.setBackgroundColor(aa ? ACCENT : CARD2);
-        tabHud.setTextColor(0xFFFFFFFF);
-        tabAa.setTextColor(0xFFFFFFFF);
-        subView.setText(aa ? SUB_AA : SUB_HUD);
-        getSharedPreferences("minihud", MODE_PRIVATE).edit().putInt("tab", aa ? TAB_AA : TAB_HUD).apply();
+        if (tab != TAB_AA && tab != TAB_NBT) tab = TAB_HUD;
+        hudPane.setVisibility(tab == TAB_HUD ? View.VISIBLE : View.GONE);
+        aaPane.setVisibility(tab == TAB_AA ? View.VISIBLE : View.GONE);
+        nbtPane.setVisibility(tab == TAB_NBT ? View.VISIBLE : View.GONE);
+        tabHud.setBackgroundColor(tab == TAB_HUD ? ACCENT : CARD2);
+        tabAa.setBackgroundColor(tab == TAB_AA ? ACCENT : CARD2);
+        tabNbt.setBackgroundColor(tab == TAB_NBT ? ACCENT : CARD2);
+        for (Button t : new Button[]{tabHud, tabAa, tabNbt}) t.setTextColor(0xFFFFFFFF);
+        subView.setText(tab == TAB_AA ? SUB_AA : tab == TAB_NBT ? SUB_NBT : SUB_HUD);
+        getSharedPreferences("minihud", MODE_PRIVATE).edit().putInt("tab", tab).apply();
+    }
+
+    // ------------------------------------------------------------------ NBT AA/CP 탭 (JayJay3071, 받기만)
+
+    private void buildNbtPane() {
+        LinearLayout n1 = card();
+        n1.addView(sectionLabel("NBT AA/CP 릴리스 (JayJay3071)"));
+        n1.addView(sub("'릴리스 불러오기'로 버전 목록을 받고, 버전과 파일을 골라 '다운로드 폴더에 저장'을 누르세요. 맨 위가 최신이고, [프리릴리스]는 시험판입니다."));
+        nbtReleaseSpinner = new Spinner(this);
+        setReleaseNames(nbtReleaseSpinner, new String[]{"(릴리스 불러오기를 누르세요)"});
+        nbtReleaseSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(android.widget.AdapterView<?> p, View v, int pos, long id) { showNbtAssets(pos); }
+            @Override public void onNothingSelected(android.widget.AdapterView<?> p) {}
+        });
+        n1.addView(nbtReleaseSpinner);
+        nbtAssetSpinner = new Spinner(this);
+        setReleaseNames(nbtAssetSpinner, new String[]{"(파일)"});
+        n1.addView(nbtAssetSpinner);
+        btnNbtLoad = button("릴리스 불러오기", CARD2, v -> onNbtLoadReleases());
+        btnNbtDownload = button("다운로드 폴더에 저장", OK, v -> onNbtDownload());
+        n1.addView(btnNbtLoad);
+        n1.addView(btnNbtDownload);
+        n1.addView(sub("GitHub 가 기록한 SHA-256(없으면 릴리스의 SHA256SUMS.txt)으로 검증한 뒤 폰의 다운로드 폴더에 저장합니다."));
+        nbtPane.addView(n1);
+
+        LinearLayout n2 = card();
+        n2.addView(sectionLabel("알아둘 것"));
+        n2.addView(sub("· 구형 BMW NBT(2013–2016, CIC 다음 세대) 용 유선 Android Auto · 유선 CarPlay 입니다. NBT Evo 는 지원하지 않습니다(개발자 안내) — MINI 의 NBT Evo 에는 위 두 탭을 쓰세요."));
+        n2.addView(sub("· 설치는 이 앱이 아니라 개발자의 설치 프로그램으로 PC 에서 합니다: Windows 는 NBT-AndroidAuto-Installer…exe, 그 외는 Python 패키지(…Python…zip). 헤드유닛 SSH root 접속이 필요합니다."));
+        n2.addView(sub("· 시험 단계(프리릴리스)이며 개발자 차량 몇 대에서만 확인됐습니다. 설치 방법·주의 사항은 github.com/JayJay3071/nbt-android-auto 를 꼭 읽으세요."));
+        n2.addView(sub("· 라이선스: 바이너리 릴리스는 PolyForm Noncommercial 1.0.0 (무료·판매 금지)."));
+        nbtPane.addView(n2);
+    }
+
+    private void showNbtAssets(int pos) {
+        List<Ota.Release> rs = nbtReleases;
+        if (rs == null || pos < 0 || pos >= rs.size()) { setReleaseNames(nbtAssetSpinner, new String[]{"(파일)"}); return; }
+        List<Ota.Asset> as = rs.get(pos).assets;
+        String[] names = new String[Math.max(1, as.size())];
+        if (as.isEmpty()) names[0] = "(파일 없음)";
+        for (int i = 0; i < as.size(); i++) names[i] = as.get(i).name;
+        setReleaseNames(nbtAssetSpinner, names);
+    }
+
+    private void onNbtLoadReleases() {
+        if (busy) return;
+        bg("NBT 릴리스", () -> {
+            log("· NBT AA/CP 릴리스 (JayJay3071/nbt-android-auto)");
+            List<Ota.Release> rs = Ota.listReleases(Ota.Source.NBT_JJ, this::log);
+            this.nbtReleases = rs;
+            final String[] names = new String[Math.max(1, rs.size())];
+            if (rs.isEmpty()) names[0] = "(릴리스 없음)";
+            else for (int i = 0; i < rs.size(); i++) names[i] = rs.get(i).label() + (i == 0 ? "  (최신)" : "");
+            runOnUiThread(() -> { setReleaseNames(nbtReleaseSpinner, names); showNbtAssets(rs.isEmpty() ? -1 : 0); });
+        });
+    }
+
+    private void onNbtDownload() {
+        if (busy) return;
+        final List<Ota.Release> rs = nbtReleases;
+        final int ri = nbtReleaseSpinner.getSelectedItemPosition();
+        final int ai = nbtAssetSpinner.getSelectedItemPosition();
+        if (rs == null || ri < 0 || ri >= rs.size()) { log("· 먼저 '릴리스 불러오기'를 누르세요."); return; }
+        final Ota.Release r = rs.get(ri);
+        if (ai < 0 || ai >= r.assets.size()) { log("· 받을 파일을 고르세요."); return; }
+        final Ota.Asset a = r.assets.get(ai);
+        bg("NBT 다운로드", () -> {
+            log("· " + r.tag + " / " + a.name);
+            byte[] data = Ota.downloadVerified(r, a, this::log);
+            String where = saveToDownloads(a.name.replaceAll("[\\\\/:*?\"<>|]", "_"), "application/octet-stream", data);
+            log("· 저장됨: " + where);
+        });
     }
 
     private void buildAaPane() {
@@ -824,7 +913,7 @@ public class MainActivity extends Activity {
                 b.setAlpha(ready ? 1f : 0.5f);
             }
             for (Button b : new Button[]{btnConnect, btnReboot, btnUninstall, btnStatus, btnLoadReleases, btnPrefetch, btnLogOn, btnLogGetOem, btnLogGetCp,
-                    btnAaLoad, btnAaDownload, btnAaReboot, btnAaUninstall, btnAaStatus}) {
+                    btnAaLoad, btnAaDownload, btnAaReboot, btnAaUninstall, btnAaStatus, btnNbtLoad, btnNbtDownload}) {
                 b.setEnabled(!busy);
                 b.setAlpha(busy ? 0.5f : 1f);
             }
