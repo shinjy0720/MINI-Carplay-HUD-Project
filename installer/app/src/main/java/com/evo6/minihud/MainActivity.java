@@ -45,7 +45,7 @@ import java.util.List;
  * 앱은 그대로 두고 설치파일만 매번 GitHub 최신 릴리스에서 받는다(OTA).
  *
  * 화면: 위쪽 [시작 전 확인]·[연결]은 공통, 그 아래 탭 두 개.
- *   - CarPlay HUD  : HUD 플러그인 릴리스(우리 커스텀 / bugfinderx 원본) + 설치·되돌리기·진단 로그
+ *   - CarPlay HUD  : HUD 플러그인 릴리스(MINI용 커스텀 / bugfinderx 원본) + 설치·되돌리기·진단 로그
  *   - Android Auto : NBT-AAD 릴리스(우리 재포장 / Sq00ky 공식) + 설치·재부팅·되돌리기·상태확인
  */
 public class MainActivity extends Activity {
@@ -185,7 +185,7 @@ public class MainActivity extends Activity {
         c3.addView(sub("소스를 고르고 '릴리스 불러오기'를 누르면 버전 목록이 나옵니다. 맨 위가 최신입니다."));
         sourceGroup = new RadioGroup(this);
         sourceGroup.setOrientation(LinearLayout.HORIZONTAL);
-        RadioButton rbOurs = radio("우리 커스텀");
+        RadioButton rbOurs = radio("MINI용 커스텀");
         RadioButton rbUp = radio("bugfinderx 원본");
         rbOurs.setId(View.generateViewId());
         rbUp.setId(View.generateViewId());
@@ -307,7 +307,7 @@ public class MainActivity extends Activity {
         a1.addView(sub("소스를 고르고 '릴리스 불러오기'를 누르면 버전 목록이 나옵니다. 맨 위가 최신이고, [프리릴리스]는 시험판입니다."));
         aaSourceGroup = new RadioGroup(this);
         aaSourceGroup.setOrientation(LinearLayout.HORIZONTAL);
-        RadioButton rbAaOurs = radio("우리 커스텀");
+        RadioButton rbAaOurs = radio("MINI용 커스텀");
         RadioButton rbAaOfficial = radio("Sq00ky 공식");
         rbAaOurs.setId(View.generateViewId());
         rbAaOfficial.setId(View.generateViewId());
@@ -326,7 +326,7 @@ public class MainActivity extends Activity {
         btnAaDownload = button("미리 받기 (캐시)", CARD2, v -> onAaDownload());
         a1.addView(btnAaLoad);
         a1.addView(btnAaDownload);
-        a1.addView(sub("인터넷 될 때 미리 받아두면, 차에서 인터넷 없이도(무선 OBD) 바로 설치됩니다. 공식은 GitHub 가 기록한 SHA-256, 우리 커스텀은 SHA256SUMS 로 검증합니다."));
+        a1.addView(sub("인터넷 될 때 미리 받아두면, 차에서 인터넷 없이도(무선 OBD) 바로 설치됩니다. 공식은 GitHub 가 기록한 SHA-256, MINI용 커스텀은 SHA256SUMS 로 검증합니다."));
         aaPane.addView(a1);
 
         LinearLayout a3 = card();
@@ -497,11 +497,11 @@ public class MainActivity extends Activity {
         if (busy) return;
         final Ota.Source src = aaSource();
         bg("AA 릴리스", () -> {
-            log("· Android Auto 릴리스 (" + (src == Ota.Source.AA_OFFICIAL ? "Sq00ky 공식" : "우리 커스텀") + ")");
+            log("· Android Auto 릴리스 (" + (src == Ota.Source.AA_OFFICIAL ? "Sq00ky 공식" : "MINI용 커스텀") + ")");
             List<Ota.Release> rs = Ota.listReleases(src, this::log);
             this.aaReleases = rs;
             final String[] names = new String[Math.max(1, rs.size())];
-            if (rs.isEmpty()) names[0] = src == Ota.Source.AA_OURS ? "(우리 AA 릴리스 없음 — 공식을 고르세요)" : "(릴리스 없음)";
+            if (rs.isEmpty()) names[0] = src == Ota.Source.AA_OURS ? "(MINI용 커스텀 릴리스 없음 — 공식을 고르세요)" : "(릴리스 없음)";
             else for (int i = 0; i < rs.size(); i++) names[i] = rs.get(i).label() + (i == 0 ? "  (최신)" : "");
             runOnUiThread(() -> setReleaseNames(aaReleaseSpinner, names));
         });

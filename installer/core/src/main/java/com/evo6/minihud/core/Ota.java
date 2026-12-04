@@ -116,7 +116,7 @@ public final class Ota {
 
     /**
      * 릴리스 소스.
-     *  - OURS / UPSTREAM      : CarPlay HUD (우리 커스텀 / bugfinderx 원본)
+     *  - OURS / UPSTREAM      : CarPlay HUD (MINI용 커스텀 / bugfinderx 원본)
      *  - AA_OURS / AA_OFFICIAL: Android Auto (우리 재포장 / Sq00ky NBT-AAD 공식)
      */
     public enum Source {

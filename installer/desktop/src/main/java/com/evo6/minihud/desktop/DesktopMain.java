@@ -145,7 +145,7 @@ public class DesktopMain {
         root.add(section("설치 버전 (릴리스)"));
         root.add(sub("소스를 고르고 '릴리스 불러오기'를 누르면 버전 목록이 나옵니다. 맨 위가 최신."));
         JPanel srcRow = row();
-        rbSrcOurs = radio("우리 커스텀");
+        rbSrcOurs = radio("MINI용 커스텀");
         rbSrcUp = radio("bugfinderx 원본");
         ButtonGroup sg = new ButtonGroup();
         sg.add(rbSrcOurs); sg.add(rbSrcUp);
@@ -246,7 +246,7 @@ public class DesktopMain {
         root.add(section("Android Auto 버전 (릴리스)"));
         root.add(sub("소스를 고르고 '릴리스 불러오기'를 누르면 버전 목록이 나옵니다. 맨 위가 최신이고, [프리릴리스]는 시험판입니다."));
         JPanel srcRow = row();
-        rbAaOurs = radio("우리 커스텀");
+        rbAaOurs = radio("MINI용 커스텀");
         rbAaOfficial = radio("Sq00ky 공식");
         ButtonGroup g = new ButtonGroup();
         g.add(rbAaOurs); g.add(rbAaOfficial);
@@ -274,7 +274,7 @@ public class DesktopMain {
         relRow.add(btnAaDownload);
         relRow.add(Box.createHorizontalGlue());
         root.add(relRow);
-        root.add(sub("인터넷 될 때 미리 받아두면, 차에서 인터넷 없이도(무선 OBD) 바로 설치됩니다. 공식은 GitHub 가 기록한 SHA-256, 우리 커스텀은 SHA256SUMS 로 검증합니다."));
+        root.add(sub("인터넷 될 때 미리 받아두면, 차에서 인터넷 없이도(무선 OBD) 바로 설치됩니다. 공식은 GitHub 가 기록한 SHA-256, MINI용 커스텀은 SHA256SUMS 로 검증합니다."));
 
         root.add(section("동작"));
         JPanel actions = row();
@@ -299,12 +299,12 @@ public class DesktopMain {
         if (busy) return;
         final Ota.Source src = aaSource();
         bg("AA 릴리스", () -> {
-            log("· Android Auto 릴리스 (" + (src == Ota.Source.AA_OFFICIAL ? "Sq00ky 공식" : "우리 커스텀") + ")");
+            log("· Android Auto 릴리스 (" + (src == Ota.Source.AA_OFFICIAL ? "Sq00ky 공식" : "MINI용 커스텀") + ")");
             List<Ota.Release> rs = Ota.listReleases(src, this::log);
             this.aaReleases = rs;
             SwingUtilities.invokeLater(() -> {
                 aaReleaseCombo.removeAllItems();
-                if (rs.isEmpty()) aaReleaseCombo.addItem(src == Ota.Source.AA_OURS ? "(우리 AA 릴리스 없음 — 공식을 고르세요)" : "(릴리스 없음)");
+                if (rs.isEmpty()) aaReleaseCombo.addItem(src == Ota.Source.AA_OURS ? "(MINI용 커스텀 릴리스 없음 — 공식을 고르세요)" : "(릴리스 없음)");
                 else for (int i = 0; i < rs.size(); i++) aaReleaseCombo.addItem(rs.get(i).label() + (i == 0 ? "  (최신)" : ""));
             });
         });

@@ -11,7 +11,7 @@ name: Repack Android Auto (NBT-AAD) -> release
 #   SHA256SUMS.txt
 #
 # 사용법: Actions → 이 워크플로 → Run workflow → 공식 태그(비우면 최신 정식 릴리스).
-# 앱의 Android Auto 탭 → "우리 커스텀" 에서 이 릴리스가 보인다(HUD 탭 목록에는 안 나옴: aa- 태그는 제외).
+# 앱의 Android Auto 탭 → "MINI용 커스텀" 에서 이 릴리스가 보인다(HUD 탭 목록에는 안 나옴: aa- 태그는 제외).
 
 on:
   workflow_dispatch:
@@ -164,7 +164,7 @@ jobs:
 
             원본 제목: ${{ steps.rel.outputs.title }}
 
-            앱 → Android Auto 탭 → "우리 커스텀" → 릴리스 불러오기에서 고를 수 있습니다.
+            앱 → Android Auto 탭 → "MINI용 커스텀" → 릴리스 불러오기에서 고를 수 있습니다.
 
             NBT-AAD 는 PolyForm Noncommercial 1.0.0 라이선스입니다(개인·취미용, 판매 금지).
             Required Notice: Copyright (c) 2026 nanaisu - NBT-AAD (https://github.com/Sq00ky/Supra-iDrive6-Android-Auto)
