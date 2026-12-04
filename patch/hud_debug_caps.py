@@ -26,10 +26,13 @@ def repl(text, old, new, label):
 def main(src_dir):
     p = os.path.join(src_dir, "src", "hud.h")
     s = open(p, encoding="utf-8").read()
-    s = repl(s, "if (g_dbg >= 600 || !g_log)",
-                f"if (g_dbg >= {CAP} || !g_log)", "hud_msg_cap")
-    s = repl(s, "if (g_foreignLogged < 8 && g_log) {",
-                f"if (g_foreignLogged < {CAP} && g_log) {{", "foreign_cap")
+    if "g_dbgCap = 600, g_fgnCap = 8;" in s:  # hud_mini.py 적용 후: 상한이 변수
+        s = repl(s, "g_dbgCap = 600, g_fgnCap = 8;", f"g_dbgCap = {CAP}, g_fgnCap = {CAP};", "caps_vars")
+    else:
+        s = repl(s, "if (g_dbg >= 600 || !g_log)",
+                    f"if (g_dbg >= {CAP} || !g_log)", "hud_msg_cap")
+        s = repl(s, "if (g_foreignLogged < 8 && g_log) {",
+                    f"if (g_foreignLogged < {CAP} && g_log) {{", "foreign_cap")
     open(p, "w", encoding="utf-8").write(s)
     print(f"[hud_debug_caps] hud.h 상한 해제 완료 (600/8 -> {CAP}/{CAP})")
 

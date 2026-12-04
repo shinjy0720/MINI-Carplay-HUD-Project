@@ -11,9 +11,10 @@ MINI용 커스텀 HUD 보정 (업스트림 1.6.4 src/ 기준). hud_eta.py 다음
 2) rghook.log 를 O_APPEND 로 연다 (rghook.c)
    - 앱이 캡처 시작 때 로그를 비우면(: > rghook.log) 이전 위치부터 계속 써서 앞부분이 NUL(0) 바이트로 채워졌다
      (2026-12-04 OEM 로그: 83,693 바이트 중 약 78KB 가 0). 텍스트 편집기가 UTF-16 으로 잘못 열던 원인.
-3) HUD 디버그 로그 다시 켜기 (hud.h)
-   - hud_debug 가 이미 켜져 있으면 600줄 한도가 다시 채워지지 않아, 두 번째 캡처(순정 내비)에 HUD 줄이 하나도 없었다.
-     앱이 hud_debug 파일에 새 값(시각)을 쓰면 워커가 바뀐 것을 보고 600줄을 다시 연다.
+3) HUD 디버그 로그 캡처마다 다시 시작 (hud.h)
+   - 로그 한도(HUD 줄 600, 순정 내비 그리기 8)가 mm-ipod 프로세스가 살아 있는 동안(부팅 내내) 한 번뿐이라, 앞선 카플레이
+     주행/캡처에서 다 쓰면 순정 내비 캡처에 HUD 줄이 하나도 안 남았다(2026-12-04 OEM 로그).
+     앱이 hud_debug 파일에 새 값(시각)을 쓰면 워커(5초마다 확인)가 보고 한도를 0부터, 캡처용으로 5000줄까지 다시 연다.
 
 사용법: python3 hud_mini.py <src_dir>
 """
@@ -125,16 +126,29 @@ DBG_NEW = """      int f = open("/var/opt/hmi/data/rw/carplaymenu/hud_debug", 0)
       if (on)
         for (int q = 0; q < 16; q++)
           dbgTok[q] = tok[q];
-      if (on && g_hudDebug && tokNew) {
+      if (on && tokNew && tok[0]) {  // a capture from the installer: a large budget, the BMW navigation's drawing included
         g_dbg = 0;
-        if (g_log)
-          g_log("CarPlayMenu: HUD: debug log restarted (new capture): the next 600 HUDTerminal lines go to the log");
+        g_foreignLogged = 0;
+        if (g_dbgCap < kCaptureCap)
+          g_dbgCap = kCaptureCap;
+        if (g_fgnCap < kCaptureCap)
+          g_fgnCap = kCaptureCap;
+        if (g_log && g_hudDebug)
+          g_log("CarPlayMenu: HUD: debug log restarted (new capture from the installer): up to 5000 HUDTerminal lines");
       }
       if (on && !g_hudDebug) {"""
 
 
 def patch_hud(p):
     s = open(p, encoding="utf-8").read()
+    # 로그 상한을 변수로: 평소 600/8, 앱의 캡처(hud_debug 에 새 값)마다 5000/5000 로 다시 시작
+    s = repl(s, "volatile u32 g_dbg, g_probeMs;",
+             "volatile u32 g_dbg, g_probeMs;\n"
+             "volatile u32 g_dbgCap = 600, g_fgnCap = 8;  // MINI: the debug lines' budgets (hud_debug_caps.py raises them)\n"
+             "const u32 kCaptureCap = 5000;  // MINI: per capture from the installer (hud_debug with a new token)",
+             "hud.capDecl")
+    s = repl(s, "if (g_dbg >= 600 || !g_log)", "if (g_dbg >= g_dbgCap || !g_log)", "hud.capUse")
+    s = repl(s, "if (g_foreignLogged < 8 && g_log) {", "if (g_foreignLogged < g_fgnCap && g_log) {", "hud.fgnUse")
     s = repl(s, DBG_OLD, DBG_NEW, "hud.debugToken")
     s = repl(s,
              "large lane arrows: the strip y 72..119, the maneuver at 8/16 above it (switch hud_lanes_large)",

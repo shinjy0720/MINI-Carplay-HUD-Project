@@ -10,7 +10,7 @@ on:
       version:
         description: "우리 버전 (예: 1.6.5) — 업스트림 번호와 별개"
         required: true
-        default: "1.6.6"
+        default: "1.6.7"
       upstream_zip:
         description: "업스트림 소스 zip 경로"
         required: true
@@ -62,6 +62,13 @@ jobs:
         shell: bash
         run: python3 patch/hud_mini.py "$ROOT/src"
 
+      - name: Apply debug log cap removal (optional, 캡처용 — 소스를 고치므로 빌드 전에)
+        shell: bash
+        run: |
+          if [ "${{ github.event.inputs.debug_caps }}" = "true" ]; then
+            python3 patch/hud_debug_caps.py "$ROOT"
+          fi
+
       - name: Build plugin from source
         shell: bash
         run: |
@@ -81,13 +88,6 @@ jobs:
         run: |
           if [ "${{ github.event.inputs.korean }}" = "true" ]; then
             python3 patch/ko_texts.py "$ROOT/plugin"
-          fi
-
-      - name: Apply debug log cap removal (optional, 캡처용)
-        shell: bash
-        run: |
-          if [ "${{ github.event.inputs.debug_caps }}" = "true" ]; then
-            python3 patch/hud_debug_caps.py "$ROOT"
           fi
 
       - name: Assemble payload
