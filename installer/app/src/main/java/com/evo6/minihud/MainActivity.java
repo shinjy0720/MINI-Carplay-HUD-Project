@@ -747,6 +747,9 @@ public class MainActivity extends Activity {
         gaugeSourceGroup.setOrientation(LinearLayout.VERTICAL);
         rbGaugeKo = radio("MINI 한글 커스텀 (5종: 실시간/변속/런치/워밍업/고장코드)");
         rbGaugeUpstream = radio("원작자 전체 (영문, ID6 Apps 전부)");
+        // radio() 는 가로 그룹용(너비 0 + weight) 파라미터라 세로 그룹에선 폭이 0이 됨 → 전체 폭으로 교정
+        rbGaugeKo.setLayoutParams(new RadioGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        rbGaugeUpstream.setLayoutParams(new RadioGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         rbGaugeKo.setId(View.generateViewId());
         rbGaugeUpstream.setId(View.generateViewId());
         gaugeSourceGroup.addView(rbGaugeKo);
