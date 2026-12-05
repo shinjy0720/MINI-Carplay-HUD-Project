@@ -53,22 +53,13 @@ jobs:
         shell: bash
         run: |
           mkdir -p build/classes build/input
-          javac --release 17 -encoding UTF-8 -cp build/libs/jsch-0.2.16.jar -d build/classes \
-            installer/core/src/main/java/com/evo6/minihud/core/Ota.java \
-            installer/core/src/main/java/com/evo6/minihud/core/HuShell.java \
-            installer/core/src/main/java/com/evo6/minihud/core/InstallEngine.java \
-            installer/core/src/main/java/com/evo6/minihud/core/AaPayload.java \
-            installer/core/src/main/java/com/evo6/minihud/core/AaInstallEngine.java \
-            installer/core/src/main/java/com/evo6/minihud/core/ShellExec.java \
-            installer/core/src/main/java/com/evo6/minihud/core/NbtPayload.java \
-            installer/core/src/main/java/com/evo6/minihud/core/NbtInstallEngine.java \
-            installer/core/src/main/java/com/evo6/minihud/core/AppUpdate.java \
-            installer/core/src/main/java/com/evo6/minihud/core/EntryPayload.java \
-            installer/core/src/main/java/com/evo6/minihud/core/EntryInstallEngine.java \
-            installer/core/src/main/java/com/evo6/minihud/core/AccessConfig.java \
-            installer/core/src/main/java/com/evo6/minihud/core/AccessGate.java \
-            installer/desktop/src/main/java/com/evo6/minihud/desktop/DesktopNet.java \
-            installer/desktop/src/main/java/com/evo6/minihud/desktop/DesktopMain.java
+          # core(안드로이드 전용 제외) + desktop 의 모든 .java 를 컴파일한다.
+          # 새 core 파일이 생겨도 자동 포함되도록 목록 대신 find 사용(게이지 탭 추가 때 누락됐던 문제 방지).
+          find installer/core/src/main/java/com/evo6/minihud/core \
+               installer/desktop/src/main/java/com/evo6/minihud/desktop \
+               -name '*.java' > build/sources.txt
+          echo "== 컴파일 대상 =="; cat build/sources.txt
+          javac --release 17 -encoding UTF-8 -cp build/libs/jsch-0.2.16.jar -d build/classes @build/sources.txt
 
       - name: Package jars
         shell: bash
