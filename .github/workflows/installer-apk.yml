@@ -77,11 +77,6 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk "out/MINI-Carplay-HUD-AndroidAuto-v${APP_VER}.apk"
           sha256sum out/*.apk | tee out/SHA256SUMS-apk.txt
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: MINI-Carplay-HUD-AndroidAuto-apk
-          path: installer/out/*
-
       - name: Publish app update (app-android-v2.0.P-<빌드>)
         if: ${{ env.KEYSTORE_B64 != '' }}
         uses: softprops/action-gh-release@v2

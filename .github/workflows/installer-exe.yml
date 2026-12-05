@@ -111,13 +111,6 @@ jobs:
           cd ../..
           sha256sum MINI-Carplay-HUD-AndroidAuto-win64-*.zip | tee SHA256SUMS-win.txt
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: MINI-Carplay-HUD-AndroidAuto-windows
-          path: |
-            MINI-Carplay-HUD-AndroidAuto-win64-*.zip
-            SHA256SUMS-win.txt
-
       - name: Publish app update (app-pc-v2.0.P-<빌드>)
         uses: softprops/action-gh-release@v2
         with:

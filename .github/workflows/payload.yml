@@ -52,13 +52,6 @@ jobs:
           sha256sum mini-hud-payload-*.zip | tee SHA256SUMS.txt
           echo "== payload contents =="; unzip -l mini-hud-payload-*.zip
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: mini-hud-payload
-          path: |
-            mini-hud-payload-*.zip
-            SHA256SUMS.txt
-
       - name: Attach to release
         uses: softprops/action-gh-release@v2
         with:
