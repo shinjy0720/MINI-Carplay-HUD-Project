@@ -36,6 +36,13 @@ jobs:
           done
           echo "===== text refs"
           grep -r -n -I -i -E 'supra|mini|toyota|bmw|0x12|0x18|7DF|7E0' x --include='*.txt' --include='*.md' --include='*.sh' --include='*.xml' --include='*.json' | head -80 || true
+          P=$(dirname $(find x -name install.sh | head -1))
+          echo "===== install.sh 100-275"; sed -n '100,275p' "$P/install.sh"
+          echo "===== FILES.txt"; cat "$P/FILES.txt"
+          echo "===== ID6LibraryLab.xml"; head -c 4700 "$P/payload/ID6LibraryLab/ID6LibraryLab.xml"
+          echo "===== panel/screen"; cat "$P/payload/ID6LibraryLab/panel.txt" "$P/payload/ID6LibraryLab/screen-size.txt"
+          echo "===== small workers"; for w in shift-deck-qnx road-jet-qnx mhd-maps-qnx exhaust-flap-worker-qnx beamer-qnx; do echo "--- $w"; strings -n 8 "$P/payload/ID6LibraryLab/$w" | grep -v -E '^_|\.c$|GCC|\.text|\.debug' | head -15; done
+          echo "===== README 1-60"; sed -n '1,60p' "$P/README.txt"
           echo "===== strings in binaries (car / ecu hints)"
           for b in $(find x -type f -exec file {} \; | grep -i elf | cut -d: -f1); do
             echo "--- $b"; strings -n 6 "$b" | grep -i -E 'supra|mini|toyota|J29|A90|B58|T2323|Y2323|0x12|DME|EGS|160\.48|gateway' | sort -u | head -40
