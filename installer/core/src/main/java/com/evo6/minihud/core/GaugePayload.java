@@ -97,6 +97,44 @@ public final class GaugePayload {
         return load(a.name, Files.readAllBytes(zipFile.toPath()), log);
     }
 
+    /**
+     * 원작자(inotbarnacle/ID6_apps_prerelease) 릴리스에서 직접 설치: 릴리스의 모든 .zip 자산을 받아
+     * (Trio 수집기 제외) 앱 폴더를 전부 합친다. 각 zip 은 GitHub 해시로 검증하고 안의 파일은 load() 가
+     * SHA256SUMS 로 검증한다. 결과는 영문(EN) 전체 세트.
+     */
+    public static GaugePayload ensureUpstream(Ota.Release r, File cacheRoot, Ota.Log log) throws IOException {
+        File base = new File(cacheRoot, "GAUGEUP_" + AaPayload.safe(r.tag));
+        List<App> all = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.LinkedHashSet<>();
+        int zips = 0;
+        for (Ota.Asset a : r.assets) {
+            String low = a.name.toLowerCase();
+            if (!low.endsWith(".zip") || low.contains("trio-collector")) continue;
+            File f = new File(base, a.name), done = new File(base, a.name + ".done");
+            byte[] data;
+            if (done.isFile() && f.isFile()) {
+                data = Files.readAllBytes(f.toPath());
+            } else {
+                if (!base.mkdirs() && !base.isDirectory()) throw new IOException("폴더를 만들 수 없습니다: " + base);
+                say(log, "원작 다운로드: " + a.name);
+                data = Ota.downloadVerified(r, a, log);
+                Files.write(f.toPath(), data);
+                //noinspection ResultOfMethodCallIgnored
+                done.createNewFile();
+            }
+            GaugePayload p;
+            try { p = load(a.name, data, log); }
+            catch (IOException e) { say(log, "  건너뜀(" + a.name + "): " + e.getMessage()); continue; }
+            for (App app : p.apps) if (seen.add(app.name)) all.add(app);
+            zips++;
+        }
+        if (all.isEmpty()) throw new IOException("원작 릴리스에서 설치 가능한 게이지 앱을 찾지 못했습니다.");
+        StringBuilder names = new StringBuilder();
+        for (App a : all) names.append(names.length() == 0 ? "" : ", ").append(a.name);
+        say(log, "원작 패키지(" + r.tag + "): zip " + zips + "개 → 앱 " + all.size() + "개 [" + names + "]");
+        return new GaugePayload(r.tag + " (원작 전체)", "EN", all);
+    }
+
     /** zip 바이트를 읽어 앱별 파일을 모으고, SHA256SUMS 가 있으면 검증한다. */
     public static GaugePayload load(String fileName, byte[] zip, Ota.Log log) throws IOException {
         Map<String, Map<String, byte[]>> byApp = new LinkedHashMap<>();

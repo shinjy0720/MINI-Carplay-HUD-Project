@@ -53,6 +53,7 @@ public class DesktopMain {
     private JRadioButton rbGaugeUpstream, rbGaugeKo;
     private JButton btnGaugeLoad, btnGaugePrefetch, btnGaugeInstall, btnGaugeRestart, btnGaugeUninstall, btnGaugeStatus;
     private volatile List<Ota.Release> gaugeReleases = new ArrayList<>();
+    private volatile Ota.Source gaugeLoadedSource;   // gaugeReleases 가 어느 소스에서 왔는지
     private JTextField ipField, portField;
     private boolean wasAlive;  // 직전 확인 때 접속돼 있었는지(끊김 순간에 IP 칸 비우기, EDT 에서만 사용)
     private JPasswordField passField;
@@ -686,6 +687,9 @@ public class DesktopMain {
         ButtonGroup gg = new ButtonGroup();
         gg.add(rbGaugeKo); gg.add(rbGaugeUpstream);
         rbGaugeKo.setSelected(true);
+        // 소스를 바꾸면 그 소스의 릴리스를 다시 불러온다(각자의 릴리스).
+        java.awt.event.ItemListener gl = e -> { if (e.getStateChange() == java.awt.event.ItemEvent.SELECTED) onGaugeLoadReleases(); };
+        rbGaugeKo.addItemListener(gl); rbGaugeUpstream.addItemListener(gl);
         srcRow.add(rbGaugeKo); srcRow.add(rbGaugeUpstream);
         srcRow.add(Box.createHorizontalGlue());
         root.add(srcRow);
@@ -723,32 +727,45 @@ public class DesktopMain {
         root.add(sub("· 크레딧: ID6 Apps (inotbarnacle/ID6_apps_prerelease), MIT. 한글 커스텀은 화면 문자열만 변경(바이너리 동일)."));
     }
 
+    /** 선택된 소스: 원작자(inotbarnacle 릴리스 직접) vs MINI 한글 커스텀(우리 gauge- 릴리스). */
+    private Ota.Source gaugeSource() {
+        return (rbGaugeUpstream != null && rbGaugeUpstream.isSelected()) ? Ota.Source.GAUGE_UP : Ota.Source.GAUGE_KO;
+    }
+
     private void onGaugeLoadReleases() {
         if (busy) return;
+        final Ota.Source src = gaugeSource();
+        final boolean up = src == Ota.Source.GAUGE_UP;
         bg("게이지 릴리스", () -> {
-            log("· iDrive 게이지 릴리스 (" + Ota.OWNER + "/" + Ota.REPO + ", 태그 gauge-)");
-            List<Ota.Release> rs = Ota.listReleases(Ota.Source.GAUGE, this::log);
+            log(up ? "· 원작자 릴리스 (inotbarnacle/ID6_apps_prerelease)"
+                   : "· MINI 한글 커스텀 릴리스 (" + Ota.OWNER + "/" + Ota.REPO + ", 태그 gauge-)");
+            List<Ota.Release> rs = Ota.listReleases(src, this::log);
             this.gaugeReleases = rs;
+            this.gaugeLoadedSource = src;
             SwingUtilities.invokeLater(() -> {
                 gaugeReleaseCombo.removeAllItems();
-                if (rs.isEmpty()) gaugeReleaseCombo.addItem("(릴리스 없음 — gauge- 태그 릴리스를 올리세요)");
+                if (rs.isEmpty()) gaugeReleaseCombo.addItem(up ? "(원작 릴리스 없음)" : "(릴리스 없음 — gauge- 태그 릴리스를 올리세요)");
                 else for (int i = 0; i < rs.size(); i++) gaugeReleaseCombo.addItem(rs.get(i).label() + (i == 0 ? "  (최신)" : ""));
             });
         });
     }
 
     private com.evo6.minihud.core.GaugePayload ensureGaugePayload() throws Exception {
-        List<Ota.Release> rs = gaugeReleases;
+        Ota.Source src = gaugeSource();
+        List<Ota.Release> rs = (src == gaugeLoadedSource) ? gaugeReleases : null;
         int idx = gaugeReleaseCombo != null ? gaugeReleaseCombo.getSelectedIndex() : -1;
         Ota.Release r;
         if (rs != null && idx >= 0 && idx < rs.size()) { r = rs.get(idx); log("· 선택한 릴리스: " + r.tag); }
-        else { log("· 선택된 릴리스가 없어 최신 릴리스를 받습니다."); r = Ota.fetchLatest(Ota.Source.GAUGE, this::log); }
-        boolean upstream = rbGaugeUpstream != null && rbGaugeUpstream.isSelected();
-        String assetName = upstream ? com.evo6.minihud.core.GaugePayload.ASSET_UPSTREAM : com.evo6.minihud.core.GaugePayload.ASSET_KO;
-        log("· 패키지: " + (upstream ? "원작 전체(영문)" : "MINI 한글 커스텀") + " [" + assetName + "]");
-        Ota.Asset a = com.evo6.minihud.core.GaugePayload.pickByName(r, assetName);
-        if (a == null) { log("· 그 이름의 zip 이 없어 릴리스의 다른 zip 을 찾습니다."); a = com.evo6.minihud.core.GaugePayload.pickZip(r); }
-        return com.evo6.minihud.core.GaugePayload.ensure(r, a, new File(System.getProperty("user.home"), ".minihud/cache"), this::log);
+        else { log("· 선택된 릴리스가 없어 최신 릴리스를 받습니다."); r = Ota.fetchLatest(src, this::log); }
+        java.io.File cache = new File(System.getProperty("user.home"), ".minihud/cache");
+        if (src == Ota.Source.GAUGE_UP) {
+            log("· 패키지: 원작자 전체(영문)");
+            return com.evo6.minihud.core.GaugePayload.ensureUpstream(r, cache, this::log);
+        }
+        log("· 패키지: MINI 한글 커스텀");
+        Ota.Asset a = com.evo6.minihud.core.GaugePayload.pickByName(r, com.evo6.minihud.core.GaugePayload.ASSET_KO);
+        if (a == null) a = com.evo6.minihud.core.GaugePayload.pickZip(r);
+        return com.evo6.minihud.core.GaugePayload.ensure(r, a, cache, this::log);
     }
 
     private void onGaugePrefetch() {

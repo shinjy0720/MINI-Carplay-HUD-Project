@@ -137,7 +137,9 @@ public final class Ota {
         ENTRY_J43(Product.ENTRY, "Jiraiya43", "EntryNav2-Android-Auto", null, null, null),
         APP_ANDROID(Product.APP, OWNER, REPO, "app-android-v", null, null),
         APP_PC(Product.APP, OWNER, REPO, "app-pc-v", null, null),
-        GAUGE(Product.GAUGE, OWNER, REPO, GAUGE_TAG_PREFIX, null, null);
+        // iDrive 게이지: MINI 한글 커스텀(우리 gauge- 릴리스) / 원작자(inotbarnacle 릴리스 직접)
+        GAUGE_KO(Product.GAUGE, OWNER, REPO, GAUGE_TAG_PREFIX, null, null),
+        GAUGE_UP(Product.GAUGE, "inotbarnacle", "ID6_apps_prerelease", null, null, null);
         public final Product product;
         public final String owner, repo, tagPrefix, excludePrefix, zipPrefix;   // excludePrefix: '|' 로 여러 개
         Source(Product p, String o, String r, String tp, String ex, String zp) {
