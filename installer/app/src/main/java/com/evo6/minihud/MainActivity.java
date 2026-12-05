@@ -828,17 +828,21 @@ public class MainActivity extends Activity {
         runOnUiThread(() -> setReleaseNames(gaugeReleaseSpinner, names));
     }
 
+    /** 릴리스 목록 조회는 읽기 전용이라 busy 와 무관하게 별도 스레드로(토글/탭 전환 시 항상 로드됨). */
     private void onGaugeLoadReleases() {
-        if (busy) return;
         final Ota.Source src = gaugeSource();
         final boolean up = src == Ota.Source.GAUGE_UP;
-        bg("게이지 릴리스", () -> {
-            log(up ? "· 원작자 릴리스 (inotbarnacle/ID6_apps_prerelease)"
-                   : "· MINI 한글 커스텀 릴리스 (" + Ota.OWNER + "/" + Ota.REPO + ", 태그 gauge-)");
-            List<Ota.Release> rs = Ota.listReleases(src, this::log);
-            if (up) gaugeReleasesUp = rs; else gaugeReleasesKo = rs;
-            if (gaugeSource() == src) showGaugeReleases();   // 그새 소스 안 바뀌었으면 표시
-        });
+        new Thread(() -> {
+            try {
+                log(up ? "· 원작자 릴리스 (inotbarnacle/ID6_apps_prerelease)"
+                       : "· MINI 한글 커스텀 릴리스 (" + Ota.OWNER + "/" + Ota.REPO + ", 태그 gauge-)");
+                List<Ota.Release> rs = Ota.listReleases(src, this::log);
+                if (up) gaugeReleasesUp = rs; else gaugeReleasesKo = rs;
+                if (gaugeSource() == src) showGaugeReleases();   // 그새 소스 안 바뀌었으면 표시
+            } catch (Exception e) {
+                log("· 게이지 릴리스 불러오기 실패: " + e.getMessage());
+            }
+        }, "gauge-releases").start();
     }
 
     private com.evo6.minihud.core.GaugePayload ensureGaugePayload() throws Exception {
