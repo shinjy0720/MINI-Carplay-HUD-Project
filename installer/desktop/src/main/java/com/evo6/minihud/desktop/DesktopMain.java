@@ -565,6 +565,19 @@ public class DesktopMain {
         subLabel.setText(subHtml(ti == TAB_AA ? SUB_AA : ti == TAB_NBT ? SUB_NBT : ti == TAB_ENTRY ? SUB_ENTRY : ti == TAB_GAUGE ? SUB_GAUGE : SUB_HUD));
         connHelp.setText(subHtml(ti == TAB_NBT ? CONN_NBT : ti == TAB_ENTRY ? CONN_ENTRY : CONN_EVO));
         p.putInt("tab", ti);
+        autoLoadReleases(ti);
+    }
+
+    /** 탭을 열면 그 탭의 릴리스를 아직 안 불러왔을 때(목록 비어 있음) 자동으로 한 번 불러온다. */
+    private void autoLoadReleases(int ti) {
+        if (busy) return;
+        switch (ti) {
+            case TAB_HUD:   if (releases == null || releases.isEmpty()) onLoadReleases(); break;
+            case TAB_AA:    if (aaReleases == null || aaReleases.isEmpty()) onAaLoadReleases(); break;
+            case TAB_NBT:   if (nbtReleases == null || nbtReleases.isEmpty()) onNbtLoadReleases(); break;
+            case TAB_ENTRY: if (entryReleases == null || entryReleases.isEmpty()) onEntryLoadReleases(); break;
+            case TAB_GAUGE: if (gaugeReleases == null || gaugeReleases.isEmpty()) onGaugeLoadReleases(); break;
+        }
     }
 
     // ------------------------------------------------------------------ EntryNav2 탭 (Jiraiya43)
