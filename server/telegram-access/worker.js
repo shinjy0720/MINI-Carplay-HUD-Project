@@ -1,6 +1,6 @@
 // MINI Custom App Installer — 텔레그램 접속 승인 서버 (Cloudflare Worker + KV)
 //
-// 앱:  POST /request {device,nick,app,ver} → {id}          관리자 텔레그램에 [1시간][2시간][무제한][거절] 버튼
+// 앱:  POST /request {device,nick,app,ver} → {id}          관리자 텔레그램에 [1시간][2시간][12시간][24시간][무제한][거절] 버튼
 //      GET  /status?id=&device=           → {state, token}  state: pending | approved | rejected | expired
 //      POST /check  {device,token}        → {ok}             취소·만료 확인(인터넷 될 때)
 // 설정: GET /setup?code=ADMIN_CODE         → 서명 키 생성(처음 한 번), 텔레그램 웹훅 등록, 공개키 표시
@@ -10,9 +10,9 @@
 // 바인딩: KV 이름 ACCESS. 비밀값(Secrets): BOT_TOKEN (BotFather), ADMIN_CODE (아무 긴 문자열, 직접 정함)
 //
 // 승인 증서 = base64url(JSON) "." base64url(ECDSA P-256 / SHA-256 서명, r||s 64바이트)
-//   JSON {"d":기기,"n":닉네임,"t":"1h"|"2h"|"inf","iat":ms,"exp":ms|0,"rid":요청ID}
+//   JSON {"d":기기,"n":닉네임,"t":"1h"|"2h"|"12h"|"24h"|"inf","iat":ms,"exp":ms|0,"rid":요청ID}
 
-const TYPES = { "1h": ["1시간", 3600e3], "2h": ["2시간", 7200e3], "inf": ["무제한", 0] };
+const TYPES = { "1h": ["1시간", 3600e3], "2h": ["2시간", 7200e3], "12h": ["12시간", 43200e3], "24h": ["24시간", 86400e3], "inf": ["무제한", 0] };
 const PENDING_TTL = 24 * 3600;      // 요청은 하루 보관
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json; charset=utf-8" } });
 const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -90,6 +90,7 @@ async function onRequest(req, env) {
     chat_id: admin, text, parse_mode: "HTML",
     reply_markup: { inline_keyboard: [
       [{ text: "1시간", callback_data: `a|${id}|1h` }, { text: "2시간", callback_data: `a|${id}|2h` }],
+      [{ text: "12시간", callback_data: `a|${id}|12h` }, { text: "24시간", callback_data: `a|${id}|24h` }],
       [{ text: "무제한", callback_data: `a|${id}|inf` }, { text: "거절", callback_data: `a|${id}|no` }],
     ] },
   });
