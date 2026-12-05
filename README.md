@@ -1,6 +1,6 @@
 # MINI Custom App Installer
 
-(이전 이름: MINI Carplay HUD & Android Auto)
+(이전 이름: MINI Carplay HUD & Android Auto · 저장소 shinjy0720/MINI-CarplayHUD-AndroidAuto → shinjy0720/MINI-Custom-App-Installer)
 
 BMW/MINI **NBT Evo** 차량에 ① 아이폰 CarPlay 길안내를 계기판/HUD에 그려주는 플러그인(`nbtevo-carplay-advanced` 기반)과
 ② Android Auto(NBT-AAD, 길안내 계기판·HUD 표시 포함)를 **한 번에 설치해 주는 앱**(PC + Android)과 그 **설치 payload 릴리스**를 담는 저장소입니다.
