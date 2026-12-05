@@ -568,15 +568,15 @@ public class DesktopMain {
         autoLoadReleases(ti);
     }
 
-    /** 탭을 열면 그 탭의 릴리스를 아직 안 불러왔을 때(목록 비어 있음) 자동으로 한 번 불러온다. */
+    /** 탭을 열 때마다 그 탭의 최신 릴리스를 자동으로 다시 불러온다(로딩 중이면 건너뜀). */
     private void autoLoadReleases(int ti) {
         if (busy) return;
         switch (ti) {
-            case TAB_HUD:   if (releases == null || releases.isEmpty()) onLoadReleases(); break;
-            case TAB_AA:    if (aaReleases == null || aaReleases.isEmpty()) onAaLoadReleases(); break;
-            case TAB_NBT:   if (nbtReleases == null || nbtReleases.isEmpty()) onNbtLoadReleases(); break;
-            case TAB_ENTRY: if (entryReleases == null || entryReleases.isEmpty()) onEntryLoadReleases(); break;
-            case TAB_GAUGE: if (gaugeReleases == null || gaugeReleases.isEmpty()) onGaugeLoadReleases(); break;
+            case TAB_HUD:   onLoadReleases(); break;
+            case TAB_AA:    onAaLoadReleases(); break;
+            case TAB_NBT:   onNbtLoadReleases(); break;
+            case TAB_ENTRY: onEntryLoadReleases(); break;
+            case TAB_GAUGE: onGaugeLoadReleases(); break;
         }
     }
 
