@@ -1,0 +1,42 @@
+name: Inspect external release (임시 검사)
+on:
+  workflow_dispatch:
+    inputs:
+      repo: { description: "owner/repo", required: true }
+      tag: { description: "tag (비우면 최신)", required: false, default: "" }
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download and list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.event.inputs.repo }}
+          TAG: ${{ github.event.inputs.tag }}
+        shell: bash
+        run: |
+          set -u
+          mkdir dl && cd dl
+          if [ -n "$TAG" ]; then gh release download "$TAG" -R "$REPO"; else gh release download -R "$REPO"; fi
+          ls -la
+          for f in *; do
+            case "$f" in
+              *.zip) mkdir -p "x/$f"; unzip -q "$f" -d "x/$f" ;;
+              *.tar.gz|*.tgz) mkdir -p "x/$f"; tar -xzf "$f" -C "x/$f" ;;
+              *.tar) mkdir -p "x/$f"; tar -xf "$f" -C "x/$f" ;;
+            esac
+          done
+          echo "===== FILES"; find x -type f -printf '%10s %p\n' | sort -k2
+          echo "===== ELF"; find x -type f -exec file {} \; | grep -i elf || true
+          for s in $(find x -name 'install.sh'); do
+            echo "===== $s (firmware / platform checks)"
+            grep -n -i -E 'T23235J|Y23236I|firmware|MINI|F5[4-7]|hu-omap|hu-jacinto|--force|160\.48|NBTevo|ID5_|ID6_|HmiMain|uname|version' "$s" | head -120
+          done
+          echo "===== text refs"
+          grep -r -n -I -i -E 'supra|mini|toyota|bmw|0x12|0x18|7DF|7E0' x --include='*.txt' --include='*.md' --include='*.sh' --include='*.xml' --include='*.json' | head -80 || true
+          echo "===== strings in binaries (car / ecu hints)"
+          for b in $(find x -type f -exec file {} \; | grep -i elf | cut -d: -f1); do
+            echo "--- $b"; strings -n 6 "$b" | grep -i -E 'supra|mini|toyota|J29|A90|B58|T2323|Y2323|0x12|DME|EGS|160\.48|gateway' | sort -u | head -40
+          done
