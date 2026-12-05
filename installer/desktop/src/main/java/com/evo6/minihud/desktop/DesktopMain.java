@@ -52,8 +52,8 @@ public class DesktopMain {
     private JComboBox<String> gaugeReleaseCombo;
     private JRadioButton rbGaugeUpstream, rbGaugeKo;
     private JButton btnGaugeLoad, btnGaugePrefetch, btnGaugeInstall, btnGaugeRestart, btnGaugeUninstall, btnGaugeStatus;
-    private volatile List<Ota.Release> gaugeReleases = new ArrayList<>();
-    private volatile Ota.Source gaugeLoadedSource;   // gaugeReleases 가 어느 소스에서 왔는지
+    private volatile List<Ota.Release> gaugeReleasesKo = new ArrayList<>();   // 소스별 캐시(토글 시 네트워크 없이 즉시 표시)
+    private volatile List<Ota.Release> gaugeReleasesUp = new ArrayList<>();
     private JTextField ipField, portField;
     private boolean wasAlive;  // 직전 확인 때 접속돼 있었는지(끊김 순간에 IP 칸 비우기, EDT 에서만 사용)
     private JPasswordField passField;
@@ -701,7 +701,12 @@ public class DesktopMain {
         gg.add(rbGaugeKo); gg.add(rbGaugeUpstream);
         rbGaugeKo.setSelected(true);
         // 소스를 바꾸면 그 소스의 릴리스를 다시 불러온다(각자의 릴리스).
-        java.awt.event.ItemListener gl = e -> { if (e.getStateChange() == java.awt.event.ItemEvent.SELECTED) onGaugeLoadReleases(); };
+        java.awt.event.ItemListener gl = e -> {
+            if (e.getStateChange() != java.awt.event.ItemEvent.SELECTED) return;
+            List<Ota.Release> rs = gaugeCache(gaugeSource());
+            if (rs != null && !rs.isEmpty()) showGaugeReleases();   // 이미 불러온 소스면 즉시(네트워크 X)
+            else onGaugeLoadReleases();
+        };
         rbGaugeKo.addItemListener(gl); rbGaugeUpstream.addItemListener(gl);
         srcRow.add(rbGaugeKo); srcRow.add(rbGaugeUpstream);
         srcRow.add(Box.createHorizontalGlue());
@@ -745,6 +750,21 @@ public class DesktopMain {
         return (rbGaugeUpstream != null && rbGaugeUpstream.isSelected()) ? Ota.Source.GAUGE_UP : Ota.Source.GAUGE_KO;
     }
 
+    private List<Ota.Release> gaugeCache(Ota.Source src) {
+        return src == Ota.Source.GAUGE_UP ? gaugeReleasesUp : gaugeReleasesKo;
+    }
+
+    /** 현재 소스의 캐시 목록을 콤보에 표시(네트워크 없음). */
+    private void showGaugeReleases() {
+        boolean up = gaugeSource() == Ota.Source.GAUGE_UP;
+        List<Ota.Release> rs = gaugeCache(gaugeSource());
+        SwingUtilities.invokeLater(() -> {
+            gaugeReleaseCombo.removeAllItems();
+            if (rs.isEmpty()) gaugeReleaseCombo.addItem(up ? "(원작 릴리스 없음)" : "(릴리스 없음 — gauge- 태그 릴리스를 올리세요)");
+            else for (int i = 0; i < rs.size(); i++) gaugeReleaseCombo.addItem(rs.get(i).label() + (i == 0 ? "  (최신)" : ""));
+        });
+    }
+
     private void onGaugeLoadReleases() {
         if (busy) return;
         final Ota.Source src = gaugeSource();
@@ -753,19 +773,14 @@ public class DesktopMain {
             log(up ? "· 원작자 릴리스 (inotbarnacle/ID6_apps_prerelease)"
                    : "· MINI 한글 커스텀 릴리스 (" + Ota.OWNER + "/" + Ota.REPO + ", 태그 gauge-)");
             List<Ota.Release> rs = Ota.listReleases(src, this::log);
-            this.gaugeReleases = rs;
-            this.gaugeLoadedSource = src;
-            SwingUtilities.invokeLater(() -> {
-                gaugeReleaseCombo.removeAllItems();
-                if (rs.isEmpty()) gaugeReleaseCombo.addItem(up ? "(원작 릴리스 없음)" : "(릴리스 없음 — gauge- 태그 릴리스를 올리세요)");
-                else for (int i = 0; i < rs.size(); i++) gaugeReleaseCombo.addItem(rs.get(i).label() + (i == 0 ? "  (최신)" : ""));
-            });
+            if (up) gaugeReleasesUp = rs; else gaugeReleasesKo = rs;
+            if (gaugeSource() == src) showGaugeReleases();
         });
     }
 
     private com.evo6.minihud.core.GaugePayload ensureGaugePayload() throws Exception {
         Ota.Source src = gaugeSource();
-        List<Ota.Release> rs = (src == gaugeLoadedSource) ? gaugeReleases : null;
+        List<Ota.Release> rs = gaugeCache(src);
         int idx = gaugeReleaseCombo != null ? gaugeReleaseCombo.getSelectedIndex() : -1;
         Ota.Release r;
         if (rs != null && idx >= 0 && idx < rs.size()) { r = rs.get(idx); log("· 선택한 릴리스: " + r.tag); }

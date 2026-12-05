@@ -89,8 +89,8 @@ public class MainActivity extends Activity {
     private RadioGroup gaugeSourceGroup;
     private RadioButton rbGaugeUpstream, rbGaugeKo;
     private Button btnGaugeLoad, btnGaugePrefetch, btnGaugeInstall, btnGaugeRestart, btnGaugeUninstall, btnGaugeStatus;
-    private volatile List<Ota.Release> gaugeReleases = new ArrayList<>();
-    private volatile Ota.Source gaugeLoadedSource;   // gaugeReleases 가 어느 소스에서 왔는지
+    private volatile List<Ota.Release> gaugeReleasesKo = new ArrayList<>();   // 소스별 캐시(토글 시 네트워크 없이 즉시 표시)
+    private volatile List<Ota.Release> gaugeReleasesUp = new ArrayList<>();
 
     // --- Android Auto 탭 ---
     private RadioGroup aaSourceGroup;
@@ -770,8 +770,9 @@ public class MainActivity extends Activity {
         gaugeSourceGroup.check(rbGaugeKo.getId());
         // 소스를 바꾸면 그 소스의 릴리스를 다시 불러온다(각자의 릴리스). check() 뒤에 등록해 초기 1회는 안 터지게.
         gaugeSourceGroup.setOnCheckedChangeListener((grp, id) -> {
-            setReleaseNames(gaugeReleaseSpinner, new String[]{"(릴리스 불러오는 중…)"});
-            onGaugeLoadReleases();
+            List<Ota.Release> rs = gaugeCache(gaugeSource());
+            if (rs != null && !rs.isEmpty()) showGaugeReleases();   // 이미 불러온 소스면 즉시 표시(네트워크 X)
+            else onGaugeLoadReleases();                             // 아직 안 불러온 소스만 1회 로드
         });
         g1.addView(gaugeSourceGroup);
         gaugeReleaseSpinner = new Spinner(this);
@@ -813,6 +814,20 @@ public class MainActivity extends Activity {
         return (rbGaugeUpstream != null && rbGaugeUpstream.isChecked()) ? Ota.Source.GAUGE_UP : Ota.Source.GAUGE_KO;
     }
 
+    private List<Ota.Release> gaugeCache(Ota.Source src) {
+        return src == Ota.Source.GAUGE_UP ? gaugeReleasesUp : gaugeReleasesKo;
+    }
+
+    /** 현재 소스의 캐시 목록을 드롭다운에 표시(네트워크 없음). */
+    private void showGaugeReleases() {
+        boolean up = gaugeSource() == Ota.Source.GAUGE_UP;
+        List<Ota.Release> rs = gaugeCache(gaugeSource());
+        final String[] names = new String[Math.max(1, rs.size())];
+        if (rs.isEmpty()) names[0] = up ? "(원작 릴리스 없음)" : "(릴리스 없음 — gauge- 태그 릴리스를 올리세요)";
+        else for (int i = 0; i < rs.size(); i++) names[i] = rs.get(i).label() + (i == 0 ? "  (최신)" : "");
+        runOnUiThread(() -> setReleaseNames(gaugeReleaseSpinner, names));
+    }
+
     private void onGaugeLoadReleases() {
         if (busy) return;
         final Ota.Source src = gaugeSource();
@@ -821,18 +836,14 @@ public class MainActivity extends Activity {
             log(up ? "· 원작자 릴리스 (inotbarnacle/ID6_apps_prerelease)"
                    : "· MINI 한글 커스텀 릴리스 (" + Ota.OWNER + "/" + Ota.REPO + ", 태그 gauge-)");
             List<Ota.Release> rs = Ota.listReleases(src, this::log);
-            this.gaugeReleases = rs;
-            this.gaugeLoadedSource = src;
-            final String[] names = new String[Math.max(1, rs.size())];
-            if (rs.isEmpty()) names[0] = up ? "(원작 릴리스 없음)" : "(릴리스 없음 — gauge- 태그 릴리스를 올리세요)";
-            else for (int i = 0; i < rs.size(); i++) names[i] = rs.get(i).label() + (i == 0 ? "  (최신)" : "");
-            runOnUiThread(() -> setReleaseNames(gaugeReleaseSpinner, names));
+            if (up) gaugeReleasesUp = rs; else gaugeReleasesKo = rs;
+            if (gaugeSource() == src) showGaugeReleases();   // 그새 소스 안 바뀌었으면 표시
         });
     }
 
     private com.evo6.minihud.core.GaugePayload ensureGaugePayload() throws Exception {
         Ota.Source src = gaugeSource();
-        List<Ota.Release> rs = (src == gaugeLoadedSource) ? gaugeReleases : null;   // 소스 바뀌었으면 목록 무시
+        List<Ota.Release> rs = gaugeCache(src);
         int idx = gaugeReleaseSpinner != null ? gaugeReleaseSpinner.getSelectedItemPosition() : -1;
         Ota.Release r;
         if (rs != null && idx >= 0 && idx < rs.size()) { r = rs.get(idx); log("· 선택한 릴리스: " + r.tag); }
