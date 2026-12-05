@@ -157,6 +157,13 @@ DBG_NEW = """      int f = open("/var/opt/hmi/data/rw/carplaymenu/hud_debug", 0)
 
 def patch_hud(p):
     s = open(p, encoding="utf-8").read()
+    # 다음 턴 작은 화살표: 좌·우회전의 ↰ ↱ (U+21B0/21B1)와 유턴 ↶ ↷ 는 MINI HUD 글꼴에 없어 빈칸이 됐다(2026-12-05 실차: 대각선 ↖ ↗ 만 보임).
+    # 글꼴에 있는 ← → (대각선 ↖ ↗ 직진 ↑ 과 같은 KS X 1001 기호)와 유턴은 'U' 로.
+    s = repl(s,
+             "  return k == kL ? 0x21B0 : k == kR ? 0x21B1 : k == kSL ? 0x2196 : k == kSR ? 0x2197 : k == kS ? 0x2191 : lht ? 0x21B7 : 0x21B6;",
+             "  // MINI: the HUD font has no U+21B0/21B1 (and no U+21B6/21B7): left/right as U+2190/2192, the U-turn as 'U' (2026-12-05, car)\n"
+             "  return k == kL ? 0x2190 : k == kR ? 0x2192 : k == kSL ? 0x2196 : k == kSR ? 0x2197 : k == kS ? 0x2191 : 'U';",
+             "hud.nextArrow")
     # 추천 차선(status 2) 색: tone 3
     s = repl(s, """u8 toneColour(u32 t) {
   return t == 2 ? fxColour() : t == 1 ? g_fillDim : (u8)kFill;""",
