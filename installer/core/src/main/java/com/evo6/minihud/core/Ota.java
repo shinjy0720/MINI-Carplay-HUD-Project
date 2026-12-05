@@ -112,10 +112,13 @@ public final class Ota {
     public static final String AA_DAEMON = "nbt-aad", AA_PLUGIN_ZIP = "Releases.zip", AA_PF = "pf_aa";
 
     /** 어느 제품의 payload 인지. */
-    public enum Product { HUD, AA, NBT, ENTRY, APP }
+    public enum Product { HUD, AA, NBT, ENTRY, APP, GAUGE }
 
     /** 앱 자체 업데이트 릴리스 태그 접두사(예: app-android-v1.0.57). 설치 payload 목록에서는 빠진다. */
     public static final String APP_TAG_PREFIX = "app-";
+
+    /** iDrive 게이지(ID6 Apps) 릴리스 태그 접두사(예: gauge-v1). HUD 목록에서는 빠진다. */
+    public static final String GAUGE_TAG_PREFIX = "gauge-";
 
     /**
      * 릴리스 소스.
@@ -126,14 +129,15 @@ public final class Ota {
      *  - APP_ANDROID / APP_PC : 이 앱 자체의 업데이트(APK / Windows zip) — 로그인 없이 공개 릴리스에서 받음
      */
     public enum Source {
-        OURS(Product.HUD, OWNER, REPO, null, AA_TAG_PREFIX + "|" + APP_TAG_PREFIX, "mini-hud-payload"),
+        OURS(Product.HUD, OWNER, REPO, null, AA_TAG_PREFIX + "|" + APP_TAG_PREFIX + "|" + GAUGE_TAG_PREFIX, "mini-hud-payload"),
         UPSTREAM(Product.HUD, "bugfinderx", "Carplay-advanced-installer", "UpdateFileOnly", null, null),  // "Update File Only" 라인만
         AA_OURS(Product.AA, OWNER, REPO, AA_TAG_PREFIX, null, "mini-aa-payload"),
         AA_OFFICIAL(Product.AA, "Sq00ky", "Supra-iDrive6-Android-Auto", null, null, null),
         NBT_JJ(Product.NBT, "JayJay3071", "nbt-android-auto", null, null, null),
         ENTRY_J43(Product.ENTRY, "Jiraiya43", "EntryNav2-Android-Auto", null, null, null),
         APP_ANDROID(Product.APP, OWNER, REPO, "app-android-v", null, null),
-        APP_PC(Product.APP, OWNER, REPO, "app-pc-v", null, null);
+        APP_PC(Product.APP, OWNER, REPO, "app-pc-v", null, null),
+        GAUGE(Product.GAUGE, OWNER, REPO, GAUGE_TAG_PREFIX, null, null);
         public final Product product;
         public final String owner, repo, tagPrefix, excludePrefix, zipPrefix;   // excludePrefix: '|' 로 여러 개
         Source(Product p, String o, String r, String tp, String ex, String zp) {
@@ -199,7 +203,7 @@ public final class Ota {
         String name = firstString(json, "name");  // 릴리스 이름(태그 뒤 첫 "name"); 자산 name 보다 앞
         boolean pre = firstBool(json, "prerelease");
         List<Asset> assets = parseAssets(json);
-        if (src != null && (src.product == Product.NBT || src.product == Product.APP)) {
+        if (src != null && (src.product == Product.NBT || src.product == Product.APP || src.product == Product.GAUGE)) {
             // 설치는 개발자 설치 프로그램이 한다 — 파일이 하나라도 있으면 목록에 올린다
             if (assets.isEmpty()) return null;
             String sums = null;

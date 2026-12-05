@@ -73,9 +73,9 @@ public class MainActivity extends Activity {
     private volatile List<Ota.Release> releases = new ArrayList<>();
 
     // --- 탭 ---
-    private static final int TAB_HUD = 0, TAB_AA = 1, TAB_NBT = 2, TAB_ENTRY = 3;
-    private Button tabHud, tabAa, tabNbt, tabEntry;
-    private LinearLayout hudPane, aaPane, nbtPane, entryPane;
+    private static final int TAB_HUD = 0, TAB_AA = 1, TAB_NBT = 2, TAB_ENTRY = 3, TAB_GAUGE = 4;
+    private Button tabHud, tabAa, tabNbt, tabEntry, tabGauge;
+    private LinearLayout hudPane, aaPane, nbtPane, entryPane, gaugePane;
     private TextView subView, connHelp;
     private int curTab = -1;
 
@@ -83,6 +83,13 @@ public class MainActivity extends Activity {
     private Spinner entryReleaseSpinner;
     private Button btnEntryLoad, btnEntryPrefetch, btnEntryCheck, btnEntryInstall, btnEntryReboot, btnEntryUninstall, btnEntryStatus;
     private volatile List<Ota.Release> entryReleases = new ArrayList<>();
+
+    // --- iDrive 게이지 탭 (ID6 Apps · NBT Evo) ---
+    private Spinner gaugeReleaseSpinner;
+    private RadioGroup gaugeSourceGroup;
+    private RadioButton rbGaugeUpstream, rbGaugeKo;
+    private Button btnGaugeLoad, btnGaugePrefetch, btnGaugeInstall, btnGaugeRestart, btnGaugeUninstall, btnGaugeStatus;
+    private volatile List<Ota.Release> gaugeReleases = new ArrayList<>();
 
     // --- Android Auto 탭 ---
     private RadioGroup aaSourceGroup;
@@ -214,10 +221,12 @@ public class MainActivity extends Activity {
         aaPane = vbox();
         nbtPane = vbox();
         entryPane = vbox();
+        gaugePane = vbox();
         body.addView(hudPane);
         body.addView(aaPane);
         body.addView(nbtPane);
         body.addView(entryPane);
+        body.addView(gaugePane);
 
         // ================= CarPlay HUD 탭 =================
         // --- 설치 버전 ---
@@ -279,6 +288,9 @@ public class MainActivity extends Activity {
         // ================= EntryNav2 탭 =================
         buildEntryPane();
 
+        // ================= iDrive 게이지 탭 =================
+        buildGaugePane();
+
         // --- 진행 로그 ---
         LinearLayout c5 = card();
         c5.addView(sectionLabel("진행 로그"));
@@ -319,6 +331,7 @@ public class MainActivity extends Activity {
     private static final String SUB_HUD = "CarPlay 길안내를 계기판·HUD에 표시하는 플러그인을 설치합니다. MINI 전용 · iDrive5/6, 아날로그/디지털 계기판 공용.";
     private static final String SUB_NBT = "구형 BMW NBT(2013–2016)에 유선 Android Auto · CarPlay(JayJay3071)를 설치합니다. NBT Evo 미지원.";
     private static final String SUB_ENTRY = "BMW/MINI EntryNav2(EntryEVO) 헤드유닛에 무선·유선 Android Auto(Jiraiya43)를 설치합니다. NBT·NBT Evo 미지원.";
+    private static final String SUB_GAUGE = "iDrive 8.8\" 센터 화면에 실시간 게이지(ID6 Apps)를 설치합니다. OBD 동글 없이 헤드유닛 내부 진단(HSFZ/UDS)으로 값을 읽습니다. NBT Evo 전용.";
 
     // 탭마다 연결 방법
     private static final String CONN_EVO = "연결 방법 (NBT Evo · iDrive6): 유선 ENET 케이블(고정 IP 169.254.199.99) 또는 무선 Wi-Fi OBD. "
@@ -568,11 +581,14 @@ public class MainActivity extends Activity {
         tabAa = button("Android Auto", CARD2, v -> selectTab(TAB_AA));
         tabNbt = button("NBT AA/CP", CARD2, v -> selectTab(TAB_NBT));
         tabEntry = button("EntryNav2", CARD2, v -> selectTab(TAB_ENTRY));
-        for (Button t : new Button[]{tabHud, tabAa, tabNbt, tabEntry}) {
+        tabGauge = button("iDrive 게이지", CARD2, v -> selectTab(TAB_GAUGE));
+        Button[] tabs = {tabHud, tabAa, tabNbt, tabEntry, tabGauge};
+        for (int i = 0; i < tabs.length; i++) {
+            Button t = tabs[i];
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             lp.topMargin = 0;
-            lp.rightMargin = t == tabEntry ? 0 : dp(2);
-            lp.leftMargin = t == tabHud ? 0 : dp(2);
+            lp.rightMargin = i == tabs.length - 1 ? 0 : dp(2);
+            lp.leftMargin = i == 0 ? 0 : dp(2);
             t.setTextSize(11f);
             t.setSingleLine(true);
             t.setPadding(dp(4), t.getPaddingTop(), dp(4), t.getPaddingBottom());
@@ -583,7 +599,7 @@ public class MainActivity extends Activity {
     }
 
     private void selectTab(int tab) {
-        if (tab != TAB_AA && tab != TAB_NBT && tab != TAB_ENTRY) tab = TAB_HUD;
+        if (tab != TAB_AA && tab != TAB_NBT && tab != TAB_ENTRY && tab != TAB_GAUGE) tab = TAB_HUD;
         // 비밀번호: EntryNav2 는 따로 기억(기본 Entry0?Evo!1), 나머지 탭은 공통(기본 ts&SK412)
         boolean wasEntry = curTab == TAB_ENTRY, isEntry = tab == TAB_ENTRY;
         android.content.SharedPreferences sp = getSharedPreferences("minihud", MODE_PRIVATE);
@@ -596,12 +612,14 @@ public class MainActivity extends Activity {
         aaPane.setVisibility(tab == TAB_AA ? View.VISIBLE : View.GONE);
         nbtPane.setVisibility(tab == TAB_NBT ? View.VISIBLE : View.GONE);
         entryPane.setVisibility(tab == TAB_ENTRY ? View.VISIBLE : View.GONE);
+        gaugePane.setVisibility(tab == TAB_GAUGE ? View.VISIBLE : View.GONE);
         tabHud.setBackgroundColor(tab == TAB_HUD ? ACCENT : CARD2);
         tabAa.setBackgroundColor(tab == TAB_AA ? ACCENT : CARD2);
         tabNbt.setBackgroundColor(tab == TAB_NBT ? ACCENT : CARD2);
         tabEntry.setBackgroundColor(tab == TAB_ENTRY ? ACCENT : CARD2);
-        for (Button t : new Button[]{tabHud, tabAa, tabNbt, tabEntry}) t.setTextColor(0xFFFFFFFF);
-        subView.setText(tab == TAB_AA ? SUB_AA : tab == TAB_NBT ? SUB_NBT : tab == TAB_ENTRY ? SUB_ENTRY : SUB_HUD);
+        tabGauge.setBackgroundColor(tab == TAB_GAUGE ? ACCENT : CARD2);
+        for (Button t : new Button[]{tabHud, tabAa, tabNbt, tabEntry, tabGauge}) t.setTextColor(0xFFFFFFFF);
+        subView.setText(tab == TAB_AA ? SUB_AA : tab == TAB_NBT ? SUB_NBT : tab == TAB_ENTRY ? SUB_ENTRY : tab == TAB_GAUGE ? SUB_GAUGE : SUB_HUD);
         connHelp.setText(tab == TAB_NBT ? CONN_NBT : tab == TAB_ENTRY ? CONN_ENTRY : CONN_EVO);
         sp.edit().putInt("tab", tab).apply();
     }
@@ -714,6 +732,120 @@ public class MainActivity extends Activity {
     private void onEntryStatus() {
         entryTask("EntryNav2 상태", false, e -> {
             log("· EntryNav2 상태:");
+            for (String ln : e.status().split("\n")) if (!ln.isEmpty()) log("  │ " + ln);
+        });
+    }
+
+    // ------------------------------------------------------------------ iDrive 게이지 탭 (ID6 Apps, NBT Evo)
+
+    private void buildGaugePane() {
+        LinearLayout g1 = card();
+        g1.addView(sectionLabel("설치할 패키지"));
+        g1.addView(sub("원작자 전체(영문)와 MINI 한글 커스텀(5종) 중 하나를 고르세요. 그다음 '릴리스 불러오기'로 버전을 받아 고르세요."));
+        gaugeSourceGroup = new RadioGroup(this);
+        gaugeSourceGroup.setOrientation(LinearLayout.VERTICAL);
+        rbGaugeKo = radio("MINI 한글 커스텀 (5종: 실시간/변속/런치/워밍업/고장코드)");
+        rbGaugeUpstream = radio("원작자 전체 (영문, ID6 Apps 전부)");
+        rbGaugeKo.setId(View.generateViewId());
+        rbGaugeUpstream.setId(View.generateViewId());
+        gaugeSourceGroup.addView(rbGaugeKo);
+        gaugeSourceGroup.addView(rbGaugeUpstream);
+        gaugeSourceGroup.check(rbGaugeKo.getId());
+        g1.addView(gaugeSourceGroup);
+        gaugeReleaseSpinner = new Spinner(this);
+        setReleaseNames(gaugeReleaseSpinner, new String[]{"(릴리스 불러오기를 누르세요)"});
+        g1.addView(gaugeReleaseSpinner);
+        btnGaugeLoad = button("릴리스 불러오기", CARD2, v -> onGaugeLoadReleases());
+        btnGaugePrefetch = button("미리 받기 (캐시)", CARD2, v -> onGaugePrefetch());
+        g1.addView(btnGaugeLoad);
+        g1.addView(btnGaugePrefetch);
+        g1.addView(sub("인터넷 될 때 미리 받아두면 차에서 인터넷 없이도 설치됩니다. zip 은 GitHub SHA-256 과 패키지 SHA256SUMS 로 검증합니다."));
+        gaugePane.addView(g1);
+
+        LinearLayout g2 = card();
+        g2.addView(sectionLabel("동작"));
+        btnGaugeInstall = button("게이지 설치", OK, v -> onGaugeInstall());
+        btnGaugeRestart = button("HMI 리셋 (앱 로드)", ACCENT, v -> onGaugeRestart());
+        btnGaugeUninstall = button("되돌리기 (제거)", WARN, v -> onGaugeUninstall());
+        btnGaugeStatus = button("상태확인", CARD2, v -> onGaugeStatus());
+        g2.addView(btnGaugeInstall);
+        g2.addView(btnGaugeRestart);
+        g2.addView(btnGaugeUninstall);
+        g2.addView(btnGaugeStatus);
+        g2.addView(sub("설치 후 'HMI 리셋'을 눌러야 iDrive 메뉴(차량 정보)에 앱이 나타납니다. 재부팅/시동 끄기가 아니라 HMI 앱만 다시 뜹니다(appreset)."));
+        gaugePane.addView(g2);
+
+        LinearLayout g3 = card();
+        g3.addView(sectionLabel("알아둘 것"));
+        g3.addView(sub("· BMW/MINI NBT Evo(QNX, hu-omap/hu-jacinto) 전용입니다. 플러그인은 /var/opt/hmi/data/ID5/Plugins 에 설치됩니다. 연결은 위쪽 공통 영역(NBT Evo · 169.254.199.99)을 씁니다."));
+        g3.addView(sub("· OBD 동글 없이 헤드유닛 내부 HSFZ/UDS(service 22)로 값을 읽습니다. 표준 OBD PID(RPM·차속·수온 등)는 어느 엔진이든 맞고, 일부 BMW 전용 DID(부스트 목표 등)는 MINI(B38/B46/B48)에서 다를 수 있어 차에서 확인이 필요합니다."));
+        g3.addView(sub("· 각 게이지는 화면에 떠 있을 때만 진단을 읽고, 빠져나오면 멈춥니다."));
+        g3.addView(sub("· 센터 화면에 한글이 보이려면 헤드유닛에 한글 폰트가 있어야 합니다(한국 사양이면 보통 OK, 아니면 □ 로 보일 수 있음)."));
+        g3.addView(sub("· 설치해도 상태에서 '로드 안 됨'이면 펌웨어 프레임워크가 맞지 않을 수 있습니다(HMI 리셋을 먼저 해 보세요)."));
+        g3.addView(sub("· 크레딧: ID6 Apps (inotbarnacle/ID6_apps_prerelease), MIT. 한글 커스텀은 화면 문자열만 변경하고 바이너리는 원본과 동일합니다."));
+        gaugePane.addView(g3);
+    }
+
+    private void onGaugeLoadReleases() {
+        if (busy) return;
+        bg("게이지 릴리스", () -> {
+            log("· iDrive 게이지 릴리스 (" + Ota.OWNER + "/" + Ota.REPO + ", 태그 gauge-)");
+            List<Ota.Release> rs = Ota.listReleases(Ota.Source.GAUGE, this::log);
+            this.gaugeReleases = rs;
+            final String[] names = new String[Math.max(1, rs.size())];
+            if (rs.isEmpty()) names[0] = "(릴리스 없음 — gauge- 태그 릴리스를 올리세요)";
+            else for (int i = 0; i < rs.size(); i++) names[i] = rs.get(i).label() + (i == 0 ? "  (최신)" : "");
+            runOnUiThread(() -> setReleaseNames(gaugeReleaseSpinner, names));
+        });
+    }
+
+    private com.evo6.minihud.core.GaugePayload ensureGaugePayload() throws Exception {
+        List<Ota.Release> rs = gaugeReleases;
+        int idx = gaugeReleaseSpinner != null ? gaugeReleaseSpinner.getSelectedItemPosition() : -1;
+        Ota.Release r;
+        if (rs != null && idx >= 0 && idx < rs.size()) { r = rs.get(idx); log("· 선택한 릴리스: " + r.tag); }
+        else { log("· 선택된 릴리스가 없어 최신 릴리스를 받습니다."); r = Ota.fetchLatest(Ota.Source.GAUGE, this::log); }
+        boolean upstream = rbGaugeUpstream != null && rbGaugeUpstream.isChecked();
+        String assetName = upstream ? com.evo6.minihud.core.GaugePayload.ASSET_UPSTREAM : com.evo6.minihud.core.GaugePayload.ASSET_KO;
+        log("· 패키지: " + (upstream ? "원작 전체(영문)" : "MINI 한글 커스텀") + " [" + assetName + "]");
+        Ota.Asset a = com.evo6.minihud.core.GaugePayload.pickByName(r, assetName);
+        if (a == null) { log("· 그 이름의 zip 이 없어 릴리스의 다른 zip 을 찾습니다."); a = com.evo6.minihud.core.GaugePayload.pickZip(r); }
+        return com.evo6.minihud.core.GaugePayload.ensure(r, a, new File(getFilesDir(), "cache"), this::log);
+    }
+
+    private void onGaugePrefetch() {
+        if (busy) return;
+        bg("게이지 미리받기", () -> { ensureGaugePayload(); log("· 미리 받기 완료 — 이제 인터넷 없이도 설치할 수 있습니다."); });
+    }
+
+    private interface GaugeJob { void run(com.evo6.minihud.core.GaugeInstallEngine e) throws Exception; }
+
+    private void gaugeTask(final String what, final boolean needPayloadFirst, final GaugeJob job) {
+        if (busy) return;
+        final String typed = ipField.getText().toString().trim();
+        final int port = parsePort();
+        final int mode = selectedMode();
+        final String pw = passField.getText().toString();
+        bg(what, () -> {
+            if (needPayloadFirst) ensureGaugePayload();   // 인터넷이 차보다 먼저(무선 OBD 는 인터넷이 없음)
+            String ip = resolveIp(typed, mode, port, pw, KIND_EVO);
+            connect(ip, port, mode, pw);
+            job.run(new com.evo6.minihud.core.GaugeInstallEngine(hu, this::log));
+        });
+    }
+
+    private void onGaugeInstall() {
+        if (!ck1.isChecked() || !ck2.isChecked()) { log("· 시작 전 확인 두 항목에 모두 체크하세요."); return; }
+        gaugeTask("게이지 설치", true, e -> e.install(ensureGaugePayload(), null));
+    }
+
+    private void onGaugeRestart() { gaugeTask("HMI 리셋", false, e -> e.restartHmi()); }
+
+    private void onGaugeUninstall() { gaugeTask("게이지 되돌리기", false, e -> e.uninstall(null)); }
+
+    private void onGaugeStatus() {
+        gaugeTask("게이지 상태", false, e -> {
+            log("· 게이지 상태:");
             for (String ln : e.status().split("\n")) if (!ln.isEmpty()) log("  │ " + ln);
         });
     }

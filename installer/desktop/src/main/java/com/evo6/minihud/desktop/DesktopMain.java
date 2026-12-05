@@ -38,7 +38,7 @@ public class DesktopMain {
     private static final String DEFAULT_PASS = "ts&SK412";   // 헤드유닛 기본 SSH 비밀번호
     private static final String ENTRY_PASS = "Entry0?Evo!1"; // EntryNav2 기본 SSH 비밀번호
     private static final int KIND_EVO = 0, KIND_NBT = 1, KIND_ENTRY = 2;
-    private static final int TAB_HUD = 0, TAB_AA = 1, TAB_NBT = 2, TAB_ENTRY = 3;
+    private static final int TAB_HUD = 0, TAB_AA = 1, TAB_NBT = 2, TAB_ENTRY = 3, TAB_GAUGE = 4;
     private static final String ENTRY_DEFAULT_IP = "169.254.1.0";
     private volatile int curTab = -1;
     private JLabel connHelp;
@@ -47,6 +47,12 @@ public class DesktopMain {
     private JComboBox<String> entryReleaseCombo;
     private JButton btnEntryLoad, btnEntryPrefetch, btnEntryCheck, btnEntryInstall, btnEntryReboot, btnEntryUninstall, btnEntryStatus;
     private volatile List<Ota.Release> entryReleases = new ArrayList<>();
+
+    // --- iDrive 게이지 탭 (ID6 Apps · NBT Evo) ---
+    private JComboBox<String> gaugeReleaseCombo;
+    private JRadioButton rbGaugeUpstream, rbGaugeKo;
+    private JButton btnGaugeLoad, btnGaugePrefetch, btnGaugeInstall, btnGaugeRestart, btnGaugeUninstall, btnGaugeStatus;
+    private volatile List<Ota.Release> gaugeReleases = new ArrayList<>();
     private JTextField ipField, portField;
     private boolean wasAlive;  // 직전 확인 때 접속돼 있었는지(끊김 순간에 IP 칸 비우기, EDT 에서만 사용)
     private JPasswordField passField;
@@ -359,12 +365,15 @@ public class DesktopMain {
         buildNbtPane(nbt);
         JPanel entry = pane();
         buildEntryPane(entry);
+        JPanel gauge = pane();
+        buildGaugePane(gauge);
         root = outer;
         tabs = new JTabbedPane();
         tabs.addTab("CarPlay HUD", hud);
         tabs.addTab("Android Auto", aa);
         tabs.addTab("NBT AA/CP", nbt);
         tabs.addTab("EntryNav2", entry);
+        tabs.addTab("iDrive 게이지", gauge);
         tabs.setAlignmentX(Component.LEFT_ALIGNMENT);
         tabs.setBackground(CARD);
         tabs.setForeground(Color.BLACK);
@@ -410,7 +419,7 @@ public class DesktopMain {
         checkAppUpdate(false);
         initGate();
         int savedTab = java.util.prefs.Preferences.userRoot().node("minihud-installer").getInt("tab", 0);
-        tabs.setSelectedIndex(savedTab >= 0 && savedTab <= 3 ? savedTab : 0);
+        tabs.setSelectedIndex(savedTab >= 0 && savedTab <= 4 ? savedTab : 0);
         applyTab(tabs.getSelectedIndex());
         log("준비됨. 연결 방식(유선/무선)을 고르고 '연결 / 상태확인'을 누르세요. IP는 비워두면 자동으로 찾습니다(유선=고정 IP, 무선=스캔).");
         refresh();
@@ -534,6 +543,7 @@ public class DesktopMain {
     // ------------------------------------------------------------------ NBT AA/CP 탭 (JayJay3071, 구형 NBT)
 
     private static final String SUB_ENTRY = "BMW/MINI EntryNav2(EntryEVO) 헤드유닛에 무선·유선 Android Auto(Jiraiya43)를 설치합니다. NBT·NBT Evo 미지원.";
+    private static final String SUB_GAUGE = "iDrive 8.8\" 센터 화면에 실시간 게이지(ID6 Apps)를 설치합니다. OBD 동글 없이 헤드유닛 내부 진단(HSFZ/UDS)으로 값을 읽습니다. NBT Evo 전용.";
     private static final String CONN_EVO = "연결 방법 (NBT Evo · iDrive6): 유선 ENET 케이블(고정 IP 169.254.199.99) 또는 무선 Wi-Fi OBD. "
             + "아이디는 root 로 자동 접속되고, 비밀번호는 한 번 넣으면 기억됩니다(기본 ts&amp;SK412). IP는 비워두면 자동으로 찾습니다.";
     private static final String CONN_NBT = "연결 방법 (구형 NBT): 유선 ENET 케이블 권장(기본 169.254.199.99) 또는 무선 Wi-Fi OBD. "
@@ -551,7 +561,7 @@ public class DesktopMain {
             passField.setText(isEntry ? p.get("pass_entry", ENTRY_PASS) : p.get("pass", DEFAULT_PASS));
         }
         curTab = ti;
-        subLabel.setText(subHtml(ti == TAB_AA ? SUB_AA : ti == TAB_NBT ? SUB_NBT : ti == TAB_ENTRY ? SUB_ENTRY : SUB_HUD));
+        subLabel.setText(subHtml(ti == TAB_AA ? SUB_AA : ti == TAB_NBT ? SUB_NBT : ti == TAB_ENTRY ? SUB_ENTRY : ti == TAB_GAUGE ? SUB_GAUGE : SUB_HUD));
         connHelp.setText(subHtml(ti == TAB_NBT ? CONN_NBT : ti == TAB_ENTRY ? CONN_ENTRY : CONN_EVO));
         p.putInt("tab", ti);
     }
@@ -661,6 +671,118 @@ public class DesktopMain {
     private void onEntryStatus() {
         entryTask("EntryNav2 상태", false, e -> {
             log("· EntryNav2 상태:");
+            for (String ln : e.status().split("\n")) if (!ln.isEmpty()) log("  │ " + ln);
+        });
+    }
+
+    // ------------------------------------------------------------------ iDrive 게이지 탭 (ID6 Apps, NBT Evo)
+
+    private void buildGaugePane(JPanel root) {
+        root.add(section("설치할 패키지"));
+        root.add(sub("원작자 전체(영문)와 MINI 한글 커스텀(5종) 중 하나를 고르고 '릴리스 불러오기'로 버전을 받으세요."));
+        JPanel srcRow = row();
+        rbGaugeKo = radio("MINI 한글 커스텀 (5종)");
+        rbGaugeUpstream = radio("원작자 전체 (영문)");
+        ButtonGroup gg = new ButtonGroup();
+        gg.add(rbGaugeKo); gg.add(rbGaugeUpstream);
+        rbGaugeKo.setSelected(true);
+        srcRow.add(rbGaugeKo); srcRow.add(rbGaugeUpstream);
+        srcRow.add(Box.createHorizontalGlue());
+        root.add(srcRow);
+        JPanel relRow = row();
+        gaugeReleaseCombo = new JComboBox<>(new String[]{"(릴리스 불러오기를 누르세요)"});
+        gaugeReleaseCombo.setMaximumSize(new Dimension(420, 30));
+        gaugeReleaseCombo.setPreferredSize(new Dimension(420, 28));
+        btnGaugeLoad = button("릴리스 불러오기", CARD, e -> onGaugeLoadReleases());
+        btnGaugePrefetch = button("미리 받기(캐시)", CARD, e -> onGaugePrefetch());
+        relRow.add(gaugeReleaseCombo);
+        relRow.add(Box.createHorizontalStrut(8));
+        relRow.add(btnGaugeLoad);
+        relRow.add(Box.createHorizontalStrut(6));
+        relRow.add(btnGaugePrefetch);
+        relRow.add(Box.createHorizontalGlue());
+        root.add(relRow);
+        root.add(sub("인터넷 될 때 미리 받아두면 차에서 인터넷 없이도 설치됩니다. zip 은 GitHub SHA-256 과 패키지 SHA256SUMS 로 검증합니다."));
+
+        root.add(section("동작"));
+        JPanel actions = row();
+        btnGaugeInstall = button("게이지 설치", OK, e -> onGaugeInstall());
+        btnGaugeRestart = button("HMI 리셋", ACCENT, e -> onGaugeRestart());
+        btnGaugeUninstall = button("되돌리기", WARN, e -> onGaugeUninstall());
+        btnGaugeStatus = button("상태확인", CARD, e -> onGaugeStatus());
+        actions.add(btnGaugeInstall); actions.add(btnGaugeRestart);
+        actions.add(btnGaugeUninstall); actions.add(btnGaugeStatus);
+        actions.add(Box.createHorizontalGlue());
+        root.add(actions);
+        root.add(sub("설치 후 'HMI 리셋'을 눌러야 iDrive 메뉴(차량 정보)에 앱이 나타납니다. 재부팅/시동 끄기가 아니라 HMI 앱만 다시 뜹니다(appreset)."));
+
+        root.add(section("알아둘 것"));
+        root.add(sub("· BMW/MINI NBT Evo(QNX, hu-omap/hu-jacinto) 전용. 플러그인은 /var/opt/hmi/data/ID5/Plugins 에 설치됩니다. 연결은 위 공통 영역(169.254.199.99)을 씁니다."));
+        root.add(sub("· OBD 동글 없이 헤드유닛 내부 HSFZ/UDS(service 22)로 읽습니다. 표준 OBD PID 는 어느 엔진이든 맞고, 일부 BMW 전용 DID 는 MINI(B38/B46/B48)에서 다를 수 있어 차에서 확인이 필요합니다."));
+        root.add(sub("· 각 게이지는 화면에 떠 있을 때만 진단을 읽고, 빠져나오면 멈춥니다. 센터 화면 한글 표시는 헤드유닛에 한글 폰트가 있어야 합니다."));
+        root.add(sub("· 크레딧: ID6 Apps (inotbarnacle/ID6_apps_prerelease), MIT. 한글 커스텀은 화면 문자열만 변경(바이너리 동일)."));
+    }
+
+    private void onGaugeLoadReleases() {
+        if (busy) return;
+        bg("게이지 릴리스", () -> {
+            log("· iDrive 게이지 릴리스 (" + Ota.OWNER + "/" + Ota.REPO + ", 태그 gauge-)");
+            List<Ota.Release> rs = Ota.listReleases(Ota.Source.GAUGE, this::log);
+            this.gaugeReleases = rs;
+            SwingUtilities.invokeLater(() -> {
+                gaugeReleaseCombo.removeAllItems();
+                if (rs.isEmpty()) gaugeReleaseCombo.addItem("(릴리스 없음 — gauge- 태그 릴리스를 올리세요)");
+                else for (int i = 0; i < rs.size(); i++) gaugeReleaseCombo.addItem(rs.get(i).label() + (i == 0 ? "  (최신)" : ""));
+            });
+        });
+    }
+
+    private com.evo6.minihud.core.GaugePayload ensureGaugePayload() throws Exception {
+        List<Ota.Release> rs = gaugeReleases;
+        int idx = gaugeReleaseCombo != null ? gaugeReleaseCombo.getSelectedIndex() : -1;
+        Ota.Release r;
+        if (rs != null && idx >= 0 && idx < rs.size()) { r = rs.get(idx); log("· 선택한 릴리스: " + r.tag); }
+        else { log("· 선택된 릴리스가 없어 최신 릴리스를 받습니다."); r = Ota.fetchLatest(Ota.Source.GAUGE, this::log); }
+        boolean upstream = rbGaugeUpstream != null && rbGaugeUpstream.isSelected();
+        String assetName = upstream ? com.evo6.minihud.core.GaugePayload.ASSET_UPSTREAM : com.evo6.minihud.core.GaugePayload.ASSET_KO;
+        log("· 패키지: " + (upstream ? "원작 전체(영문)" : "MINI 한글 커스텀") + " [" + assetName + "]");
+        Ota.Asset a = com.evo6.minihud.core.GaugePayload.pickByName(r, assetName);
+        if (a == null) { log("· 그 이름의 zip 이 없어 릴리스의 다른 zip 을 찾습니다."); a = com.evo6.minihud.core.GaugePayload.pickZip(r); }
+        return com.evo6.minihud.core.GaugePayload.ensure(r, a, new File(System.getProperty("user.home"), ".minihud/cache"), this::log);
+    }
+
+    private void onGaugePrefetch() {
+        if (busy) return;
+        bg("게이지 미리받기", () -> { ensureGaugePayload(); log("· 미리 받기 완료 — 이제 인터넷 없이도 설치할 수 있습니다."); });
+    }
+
+    private interface GaugeJob { void run(com.evo6.minihud.core.GaugeInstallEngine e) throws Exception; }
+
+    private void gaugeTask(String what, boolean needPayloadFirst, GaugeJob job) {
+        if (busy) return;
+        String typed = ipField.getText().trim();
+        String pw = new String(passField.getPassword());
+        int port = port();
+        bg(what, () -> {
+            if (needPayloadFirst) ensureGaugePayload();
+            String ip = resolveIp(typed, port, pw, KIND_EVO);
+            connect(ip, port, pw);
+            job.run(new com.evo6.minihud.core.GaugeInstallEngine(hu, this::log));
+        });
+    }
+
+    private void onGaugeInstall() {
+        if (!ck1.isSelected() || !ck2.isSelected()) { log("· 시작 전 확인 두 항목에 모두 체크하세요."); return; }
+        gaugeTask("게이지 설치", true, e -> e.install(ensureGaugePayload(), null));
+    }
+
+    private void onGaugeRestart() { gaugeTask("HMI 리셋", false, e -> e.restartHmi()); }
+
+    private void onGaugeUninstall() { gaugeTask("게이지 되돌리기", false, e -> e.uninstall(null)); }
+
+    private void onGaugeStatus() {
+        gaugeTask("게이지 상태", false, e -> {
+            log("· 게이지 상태:");
             for (String ln : e.status().split("\n")) if (!ln.isEmpty()) log("  │ " + ln);
         });
     }
