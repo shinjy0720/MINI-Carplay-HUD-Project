@@ -17,9 +17,9 @@ jobs:
           TAG: ${{ github.event.inputs.tag }}
         shell: bash
         run: |
-          set -u
+          set -u +e +o pipefail
           mkdir dl && cd dl
-          if [ -n "$TAG" ]; then gh release download "$TAG" -R "$REPO"; else gh release download -R "$REPO"; fi
+          if [ -n "$TAG" ]; then gh release download "$TAG" -R "$REPO" -p "*"; else gh release download -R "$REPO" -p "*"; fi
           ls -la
           for f in *; do
             case "$f" in
